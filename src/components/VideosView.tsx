@@ -1,11 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import {
-  Check,
   CheckCircle2,
-  Circle,
-  Copy,
-  ExternalLink,
   Play,
   Plus,
   Search,
@@ -15,6 +11,7 @@ import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 import { db } from '../lib/firebase';
 import { AdminTab, VideoLessonItem } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
+import { ReligiousVideoPlayer } from './ReligiousVideoPlayer';
 
 interface VideosViewProps {
   onOpenAdmin?: (tab: AdminTab) => void;
@@ -26,7 +23,6 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [dynamicVideos, setDynamicVideos] = useState<VideoLessonItem[]>([]);
   const [activeVideoId, setActiveVideoId] = useState<string>(CURATED_VIDEOS[0]?.id || '');
-  const [copiedLink, setCopiedLink] = useState(false);
 
   useEffect(() => {
     let mounted = true;
@@ -100,14 +96,6 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
   const getCategoryLabel = (cat: VideoLessonItem['category']) =>
     VIDEO_CATEGORIES.find((c) => c.id === cat)?.label || 'عام';
 
-  const handleCopyVideoLink = () => {
-    if (!activeVideo) return;
-    const url = `https://www.youtube.com/watch?v=${activeVideo.youtubeId}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedLink(true);
-    window.setTimeout(() => setCopiedLink(false), 1800);
-  };
-
   const selectVideoAndScroll = (id: string) => {
     setActiveVideoId(id);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -142,75 +130,18 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
         )}
       </div>
 
-      {/* Main Player Stage */}
+      {/* Main Custom Religious Video Player Stage */}
       {activeVideo && (
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FEFDF9] dark:bg-[#17211C] overflow-hidden">
-          <div className="lg:col-span-8 bg-black aspect-video w-full">
-            <iframe
-              key={activeVideo.youtubeId}
-              src={`https://www.youtube-nocookie.com/embed/${activeVideo.youtubeId}?rel=0`}
-              title={activeVideo.title}
-              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-              allowFullScreen
-              className="w-full h-full border-0"
-            />
-          </div>
-
-          <div className="lg:col-span-4 p-6 flex flex-col justify-between h-full space-y-5">
-            <div className="space-y-3">
-              <p className="text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C]">
-                {getCategoryLabel(activeVideo.category)} · {activeVideo.durationLabel}
-                {activeVideo.isDynamic ? ' · مضاف من الإدارة' : ''}
-              </p>
-              <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug">
-                {activeVideo.title}
-              </h2>
-              <p className="text-xs font-medium text-[#144535] dark:text-[#A9C9BC]">
-                {activeVideo.instructor}
-              </p>
-              {activeVideo.description && (
-                <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
-                  {activeVideo.description}
-                </p>
-              )}
-            </div>
-
-            <div className="space-y-3 pt-4 border-t border-[#E5DFD3] dark:border-[#28362F]">
-              <button
-                type="button"
-                onClick={() => void toggleLessonComplete(activeVideo.id, 'videos')}
-                className={`w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium transition-colors ${
-                  isDone
-                    ? 'bg-[#144535] text-white dark:bg-[#2E7D63]'
-                    : 'border border-[#144535] text-[#144535] hover:bg-[#144535]/5 dark:border-[#C9A45C] dark:text-[#C9A45C] dark:hover:bg-[#C9A45C]/10'
-                }`}
-              >
-                {isDone ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
-                {isDone ? 'تمت مشاهدة الدرس' : 'تحديد كمكتمل'}
-              </button>
-
-              <div className="flex items-center justify-between gap-3 text-xs">
-                <button
-                  type="button"
-                  onClick={handleCopyVideoLink}
-                  className="inline-flex items-center gap-1.5 text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#C9A45C]"
-                >
-                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedLink ? 'تم نسخ الرابط' : 'نسخ رابط الدرس'}
-                </button>
-                <a
-                  href={`https://www.youtube.com/watch?v=${activeVideo.youtubeId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#C9A45C]"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  YouTube
-                </a>
-              </div>
-            </div>
-          </div>
-        </section>
+        <ReligiousVideoPlayer
+          video={activeVideo}
+          queue={filteredVideos.length > 0 ? filteredVideos : allVideos}
+          categoryLabel={getCategoryLabel(activeVideo.category)}
+          isDone={isDone}
+          onToggleDone={() => void toggleLessonComplete(activeVideo.id, 'videos')}
+          onSelectVideo={selectVideoAndScroll}
+          onGetCategoryLabel={getCategoryLabel}
+          completedLessons={completedLessons}
+        />
       )}
 
       {/* Filter Bar */}
