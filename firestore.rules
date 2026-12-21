@@ -33,6 +33,15 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isPlatformOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'm86133832@gmail.com';
+    }
+
+    function isAdmin() {
+      return isPlatformOwner()
+        || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
     function hasParentUser(userId) {
       return exists(/databases/$(database)/documents/users/$(userId));
     }
@@ -171,9 +180,39 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    // Private user profiles (NO list allowed to protect PII email)
+    function isValidAnnouncement(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'title', 'message',
+          'type', 'active', 'pinned', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'title', 'message',
+          'type', 'active', 'pinned', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 600
+        && data.type is string && data.type in ['info', 'reminder', 'quran', 'urgent']
+        && data.active is bool
+        && data.pinned is bool
+        && data.visibility is string && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRole(data, adminId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt'])
+        && data.uid is string && data.uid == adminId && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.createdAt is timestamp;
+    }
+
+    // Private user profiles (strictly restricted to owner or verified platform admin)
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isVerifiedUser()
         && isValidId(userId)
         && isOwner(userId)
@@ -335,7 +374,7 @@ service cloud.firestore {
       allow update: if isVerifiedUser()
         && isValidId(postId)
         && isValidPost(incoming())
-        && existing().authorId == request.auth.uid
+        && (existing().authorId == request.auth.uid || isAdmin())
         && incoming().authorId == existing().authorId
         && incoming().authorName == existing().authorName
         && incoming().visibility == existing().visibility
@@ -346,7 +385,42 @@ service cloud.firestore {
         ]);
       allow delete: if isVerifiedUser()
         && isValidId(postId)
-        && existing().authorId == request.auth.uid;
+        && (existing().authorId == request.auth.uid || isAdmin());
+    }
+
+    // Global announcements / platform notifications (owner/admin write, public read)
+    match /announcements/{announcementId} {
+      allow get: if isValidId(announcementId) && (existing().visibility == 'public' || isAdmin());
+      allow list: if existing().visibility == 'public' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(announcementId)
+        && isValidAnnouncement(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().visibility == existing().visibility
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'message', 'type', 'active', 'pinned', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(announcementId);
+    }
+
+    // Explicit admin allowlist (managed strictly by verified bootstrapped platform owner)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isPlatformOwner()
+        && isValidId(adminId)
+        && isValidAdminRole(incoming(), adminId)
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isPlatformOwner() && isValidId(adminId);
     }
   }
 }

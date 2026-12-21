@@ -356,6 +356,88 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Global platform notification or announcement created by the platform owner.",
+      "type": "object",
+      "properties": {
+        "authorId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "type": {
+          "type": "string",
+          "enum": ["info", "reminder", "quran", "urgent"]
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "pinned": {
+          "type": "boolean"
+        },
+        "visibility": {
+          "type": "string",
+          "enum": ["public"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "authorId",
+        "authorName",
+        "title",
+        "message",
+        "type",
+        "active",
+        "pinned",
+        "visibility",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Trusted admin record managed exclusively by the platform owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
     }
   },
   "firestore": {
@@ -386,6 +468,14 @@
     "/posts/{postId}": {
       "schema": { "$ref": "#/entities/CommunityPost" },
       "description": "Publicly readable Quran reflections and beneficial posts authored by signed-in users."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Global announcements and notifications broadcast by the platform owner to all visitors."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Explicit admin allowlist managed exclusively by the verified platform owner."
     }
   }
 }

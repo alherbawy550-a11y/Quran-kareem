@@ -17,6 +17,7 @@ import { CommunityView } from './components/CommunityView';
 import { AccountView } from './components/AccountView';
 import { PersistentAudioBar } from './components/PersistentAudioBar';
 import { OfflineIndicator } from './components/OfflineIndicator';
+import { GlobalAnnouncementsBanner } from './components/GlobalAnnouncementsBanner';
 import { loadReminders } from './components/AccountToolsSection';
 import { Footer } from './components/Footer';
 
@@ -107,6 +108,8 @@ function AppShell() {
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
       />
+
+      <GlobalAnnouncementsBanner onNotify={triggerReminder} />
 
       <main className="flex-1">
         {activeTab === 'home' && (

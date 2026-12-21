@@ -156,6 +156,19 @@ export interface CommunityPostRecord {
   createdAtMs: number;
 }
 
+export interface AnnouncementRecord {
+  id: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  message: string;
+  type: 'info' | 'reminder' | 'quran' | 'urgent';
+  active: boolean;
+  pinned: boolean;
+  visibility: 'public';
+  createdAtMs: number;
+}
+
 export interface QuranSearchResult {
   number: number;
   numberInSurah: number;

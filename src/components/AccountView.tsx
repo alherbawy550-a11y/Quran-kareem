@@ -3,6 +3,7 @@ import { BookOpen, LogOut, Trash2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LESSONS } from '../data/content';
 import { AccountToolsSection } from './AccountToolsSection';
+import { OwnerDashboard } from './OwnerDashboard';
 
 interface AccountViewProps {
   onOpenSurah: (surahNumber: number) => void;
@@ -12,6 +13,7 @@ interface AccountViewProps {
 export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah, onTestReminder }) => {
   const {
     user,
+    isOwner,
     profile,
     signingIn,
     authError,
@@ -40,9 +42,19 @@ export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah, onTestRem
             عند تسجيل الدخول بحساب Google، تُحفظ تلقائياً علاماتك المرجعية في المصحف، آخر سورة وصفحة وصلت إليها، جدول الأجزاء المنجزة، الدروس المكتملة، ملاحظاتك الشخصية، وعداد السبحة الإلكترونية. كما يمكنك أدناه استخدام المنبّه والإشعارات وحاسبة صدقة الراتب وتثبيت التطبيق مباشرة.
           </p>
           {authError && (
-            <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 rounded-lg px-4 py-2">
-              {authError}
-            </p>
+            <div className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 rounded-lg px-4 py-3 space-y-2">
+              <p>{authError}</p>
+              {authError.includes('النطاقات المصرح بها') && (
+                <a
+                  href="https://console.firebase.google.com/project/gen-lang-client-0400045607/authentication/settings"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-block underline font-semibold"
+                >
+                  افتح إعدادات النطاقات المصرح بها في Firebase
+                </a>
+              )}
+            </div>
           )}
           <button
             type="button"
@@ -92,6 +104,7 @@ export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah, onTestRem
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-6">
         <div>
           <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
+            {isOwner ? 'حساب المالك · لوحة التحكم الكاملة · ' : ''}
             {profile?.email || user.email}
           </p>
           <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
@@ -107,6 +120,9 @@ export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah, onTestRem
           تسجيل الخروج
         </button>
       </div>
+
+      {/* Owner Control Panel (strictly for verified platform owner) */}
+      {isOwner && <OwnerDashboard onPreviewNotice={onTestReminder} />}
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E5DFD3] dark:bg-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl overflow-hidden">

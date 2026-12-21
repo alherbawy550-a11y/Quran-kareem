@@ -31,6 +31,8 @@ import {
   UserProfile,
 } from '../types/app';
 
+export const OWNER_EMAIL = 'm86133832@gmail.com';
+
 const DEFAULT_PROFILE: Omit<UserProfile, 'uid' | 'displayName' | 'email'> = {
   lastSurahNumber: 1,
   lastAyahNumber: 1,
@@ -56,6 +58,7 @@ export function getTodayDateKey(): string {
 
 interface AuthContextValue {
   user: User | null;
+  isOwner: boolean;
   authReady: boolean;
   signingIn: boolean;
   profile: UserProfile | null;
@@ -281,12 +284,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
       const code = (err as { code?: string })?.code || '';
+      const host = typeof window !== 'undefined' ? window.location.hostname : '';
       if (code === 'auth/popup-closed-by-user' || code === 'auth/cancelled-popup-request') {
         setAuthError('تم إغلاق نافذة تسجيل الدخول قبل الإتمام.');
       } else if (code === 'auth/popup-blocked') {
-        setAuthError('قام المتصفح بحظر نافذة تسجيل الدخول. يُرجى السماح بالنوافذ المنبثقة.');
+        setAuthError('قام المتصفح بحظر نافذة تسجيل الدخول. يُرجى السماح بالنوافذ المنبثقة ثم إعادة المحاولة.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `هذا النطاق (${host}) غير مضاف في النطاقات المصرح بها داخل Firebase Auth. افتح إعدادات Authentication وأضف ${host} ثم أعد المحاولة.`
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        setAuthError('تسجيل الدخول بحساب Google غير مفعّل في إعدادات Firebase Authentication.');
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError('تعذر الاتصال بخادم تسجيل الدخول. تحقق من الإنترنت وأعد المحاولة.');
       } else {
-        setAuthError('تعذّر تسجيل الدخول بحساب Google. حاول مرة أخرى.');
+        setAuthError(`تعذّر تسجيل الدخول بحساب Google (${code || 'خطأ غير متوقع'}).`);
       }
     } finally {
       setSigningIn(false);
@@ -606,10 +618,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [todayHabits, user]
   );
 
+  const isOwner = Boolean(
+    user && user.emailVerified && user.email?.toLowerCase() === OWNER_EMAIL
+  );
+
   return (
     <AuthContext.Provider
       value={{
         user,
+        isOwner,
         authReady,
         signingIn,
         profile,
