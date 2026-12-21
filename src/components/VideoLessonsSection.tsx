@@ -97,7 +97,7 @@ export const VideoLessonsSection: React.FC = () => {
             <div className="relative aspect-video bg-black">
               <iframe
                 key={activeVideo.youtubeId}
-                src={`https://www.youtube-nocookie.com/embed/${activeVideo.youtubeId}?rel=0`}
+                src={`https://www.youtube-nocookie.com/embed/${activeVideo.youtubeId}?rel=0&cc_load_policy=0&iv_load_policy=3&hl=ar`}
                 title={activeVideo.title}
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                 allowFullScreen

@@ -221,7 +221,7 @@ service cloud.firestore {
         && data.authorId is string && isValidId(data.authorId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.instructor is string && data.instructor.size() >= 1 && data.instructor.size() <= 80
-        && data.category is string && data.category in ['tajweed', 'tafsir', 'seerah', 'stories', 'adhkar', 'general']
+        && data.category is string && data.category in ['egypt_recitations', 'tajweed', 'tafsir', 'seerah', 'stories', 'adhkar', 'general']
         && data.youtubeId is string && data.youtubeId.size() == 11 && data.youtubeId.matches('^[a-zA-Z0-9_\\-]+$')
         && data.durationLabel is string && data.durationLabel.size() <= 40
         && data.description is string && data.description.size() <= 600

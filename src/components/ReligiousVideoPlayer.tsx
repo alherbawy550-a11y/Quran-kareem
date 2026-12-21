@@ -38,6 +38,8 @@ interface YTPlayerInstance {
   getPlaybackRate: () => number;
   getPlayerState: () => number;
   getVideoLoadedFraction?: () => number;
+  unloadModule?: (moduleName: string) => void;
+  setOption?: (moduleName: string, optionName: string, value: unknown) => void;
 }
 
 interface YTNamespace {
@@ -52,6 +54,7 @@ interface YTNamespace {
       events?: {
         onReady?: (event: { target: YTPlayerInstance }) => void;
         onStateChange?: (event: { data: number; target: YTPlayerInstance }) => void;
+        onApiChange?: (event: { target: YTPlayerInstance }) => void;
         onError?: (event: { data: number }) => void;
       };
     }
@@ -150,6 +153,30 @@ function loadYouTubeApi(): Promise<YTNamespace> {
   });
 
   return ytApiPromise;
+}
+
+function disableYouTubeCaptions(player: YTPlayerInstance | null | undefined) {
+  if (!player) return;
+  try {
+    player.unloadModule?.('captions');
+  } catch {
+    // ignore
+  }
+  try {
+    player.unloadModule?.('cc');
+  } catch {
+    // ignore
+  }
+  try {
+    player.setOption?.('captions', 'track', {});
+  } catch {
+    // ignore
+  }
+  try {
+    player.setOption?.('cc', 'track', {});
+  } catch {
+    // ignore
+  }
 }
 
 function formatSeconds(sec: number): string {
@@ -380,8 +407,10 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
             rel: 0,
             modestbranding: 1,
             iv_load_policy: 3,
+            cc_load_policy: 0,
             playsinline: 1,
             fs: 0,
+            hl: 'ar',
             ...(startAt >= 5 ? { start: startAt } : {}),
             origin: window.location.origin,
           },
@@ -389,6 +418,7 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
             onReady: (event) => {
               if (cancelled) return;
               const p = event.target;
+              disableYouTubeCaptions(p);
               setPlayerReady(true);
               setDuration(p.getDuration() || 0);
               p.setVolume(volume);
@@ -400,10 +430,15 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
                 // autoplay policy may keep paused until click
               }
             },
+            onApiChange: (event) => {
+              if (cancelled) return;
+              disableYouTubeCaptions(event.target);
+            },
             onStateChange: (event) => {
               if (cancelled) return;
               const state = event.data;
               if (state === YT.PlayerState.PLAYING) {
+                disableYouTubeCaptions(event.target);
                 setIsPlaying(true);
                 setIsBuffering(false);
                 setDuration(event.target.getDuration() || 0);

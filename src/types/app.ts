@@ -176,7 +176,14 @@ export interface VideoLessonItem {
   id: string;
   title: string;
   instructor: string;
-  category: 'tajweed' | 'tafsir' | 'seerah' | 'stories' | 'adhkar' | 'general';
+  category:
+    | 'egypt_recitations'
+    | 'tajweed'
+    | 'tafsir'
+    | 'seerah'
+    | 'stories'
+    | 'adhkar'
+    | 'general';
   youtubeId: string;
   durationLabel: string;
   description: string;

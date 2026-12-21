@@ -108,7 +108,7 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
         <div className="space-y-1.5">
           <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] inline-flex items-center gap-1.5">
             <Video className="w-3.5 h-3.5" />
-            تجويد · تفسير · سيرة نبوية · قصص الأنبياء · أذكار
+            تلاوات مصرية · تجويد · تفسير · سيرة نبوية · قصص الأنبياء · أذكار
           </p>
           <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
             الفيديوهات والدروس المرئية
