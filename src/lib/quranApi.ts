@@ -9,6 +9,11 @@ import {
   SurahSummary,
 } from '../types/app';
 
+import heroMushafImg from '../assets/images/hero_mushaf_light_1797855856579.jpg';
+import recitationAlcoveImg from '../assets/images/recitation_alcove_1797855857359.jpg';
+import libraryManuscriptsImg from '../assets/images/library_manuscripts_1797855857323.jpg';
+import propheticInfusionsImg from '../assets/images/prophetic_infusions_1797855859732.jpg';
+
 const API_BASE = 'https://api.alquran.cloud/v1';
 
 export const QURAN_RADIOS: RadioStation[] = [
@@ -317,8 +322,8 @@ export const JUZ_START_PAGES: number[] = [
 ];
 
 export const FEATURED_IMAGE_PATHS = {
-  heroMushaf: '/src/assets/images/hero_mushaf_light_1797855856579.jpg',
-  recitationAlcove: '/src/assets/images/recitation_alcove_1797855857359.jpg',
-  libraryManuscripts: '/src/assets/images/library_manuscripts_1797855857323.jpg',
-  propheticInfusions: '/src/assets/images/prophetic_infusions_1797855859732.jpg',
+  heroMushaf: heroMushafImg,
+  recitationAlcove: recitationAlcoveImg,
+  libraryManuscripts: libraryManuscriptsImg,
+  propheticInfusions: propheticInfusionsImg,
 } as const;
