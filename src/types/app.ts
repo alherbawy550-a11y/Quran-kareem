@@ -45,6 +45,9 @@ export interface Reciter {
   country: string;
   serverBase: string;
   description: string;
+  isEgyptian?: boolean;
+  riwayahTag?: 'murattal' | 'mujawwad' | 'muallim';
+  availableSurahs?: number[];
 }
 
 export interface LessonItem {
@@ -217,6 +220,7 @@ export interface PrayerCity {
   country: string;
   lat: number;
   lng: number;
+  defaultMethod?: number;
 }
 
 export interface PrayerTimingsData {

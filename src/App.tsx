@@ -25,7 +25,10 @@ import {
   AlertPrayerKey,
   PRAYER_AR_LABELS,
   PRAYER_CACHE_STORAGE_KEY,
+  applyMinuteOffset,
+  formatTime12h,
   loadPrayerAlertSettings,
+  loadPrayerCalcPrefs,
   playSoftAdhanChime,
 } from './lib/prayerAlerts';
 import { PRAYER_CITIES, fetchPrayerTimesByCity } from './lib/quranApi';
@@ -75,11 +78,24 @@ function AppShell() {
         }
         const savedCityId = localStorage.getItem('mishkat_prayer_city');
         const city = PRAYER_CITIES.find((c) => c.id === savedCityId) || PRAYER_CITIES[0];
-        const data = await fetchPrayerTimesByCity(city);
+        const calc = loadPrayerCalcPrefs();
+        const rawData = await fetchPrayerTimesByCity(city, calc.methodOverride, calc.school);
+        const data: PrayerTimingsData = calc.offsetMinutes
+          ? {
+              ...rawData,
+              Fajr: applyMinuteOffset(rawData.Fajr, calc.offsetMinutes),
+              Sunrise: applyMinuteOffset(rawData.Sunrise, calc.offsetMinutes),
+              Dhuhr: applyMinuteOffset(rawData.Dhuhr, calc.offsetMinutes),
+              Asr: applyMinuteOffset(rawData.Asr, calc.offsetMinutes),
+              Maghrib: applyMinuteOffset(rawData.Maghrib, calc.offsetMinutes),
+              Isha: applyMinuteOffset(rawData.Isha, calc.offsetMinutes),
+            }
+          : rawData;
         localStorage.setItem(
           PRAYER_CACHE_STORAGE_KEY,
           JSON.stringify({ dateKey: todayKey, cityName: city.nameAr, timings: data })
         );
+        window.dispatchEvent(new Event('mishkat-prayer-cache-updated'));
       } catch {
         // Ignore offline errors
       }
@@ -131,14 +147,18 @@ function AppShell() {
                   if (!firedRef.current.has(key)) {
                     firedRef.current.add(key);
                     if (alertSettings.chimeEnabled) playSoftAdhanChime();
-                    triggerReminder(`حان الآن موعد صلاة ${label} (${pTime}) — ${parsed.cityName || ''}`);
+                    triggerReminder(
+                      `حان الآن موعد صلاة ${label} (${formatTime12h(pTime)}) — ${parsed.cityName || ''}`
+                    );
                   }
                 } else if (alertSettings.preAlert10m && nowMins === prayerMins - 10) {
                   const key = `${dayStr}:pre10:${pKey}`;
                   if (!firedRef.current.has(key)) {
                     firedRef.current.add(key);
                     if (alertSettings.chimeEnabled) playSoftAdhanChime();
-                    triggerReminder(`باقي 10 دقائق على صلاة ${label} (${pTime}) — استعد للصلاة`);
+                    triggerReminder(
+                      `باقي 10 دقائق على صلاة ${label} (${formatTime12h(pTime)}) — استعد للصلاة`
+                    );
                   }
                 }
               });

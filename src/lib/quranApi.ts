@@ -24,12 +24,6 @@ export const QURAN_RADIOS: RadioStation[] = [
     streamUrl: 'https://backup.qurango.net/radio/mix',
   },
   {
-    id: 'radio-alafasy',
-    name: 'إذاعة مشاري راشد العفاسي',
-    description: 'بث مباشر لتلاوات الشيخ مشاري العفاسي.',
-    streamUrl: 'https://backup.qurango.net/radio/mishary_alafasi',
-  },
-  {
     id: 'radio-husary',
     name: 'إذاعة محمود خليل الحصري',
     description: 'مصحف مرتل مضبوط للتعلم والمراجعة اليومية.',
@@ -48,10 +42,28 @@ export const QURAN_RADIOS: RadioStation[] = [
     streamUrl: 'https://backup.qurango.net/radio/abdulbasit_abdulsamad_mojawwad',
   },
   {
-    id: 'radio-tarateel',
-    name: 'إذاعة تراتيل قصيرة خاشعة',
-    description: 'مقاطع قصيرة مؤثرة للسكينة والتدبر.',
-    streamUrl: 'https://backup.qurango.net/radio/tarateel',
+    id: 'radio-mustafa',
+    name: 'إذاعة مصطفى إسماعيل',
+    description: 'روائع المقامات والتلاوات المصرية الخالدة.',
+    streamUrl: 'https://backup.qurango.net/radio/mustafa_ismail',
+  },
+  {
+    id: 'radio-banna',
+    name: 'إذاعة محمود علي البنا',
+    description: 'تلاوات ندية خاشعة من أعلام التلاوة بمصر.',
+    streamUrl: 'https://backup.qurango.net/radio/mahmoud_ali__albanna',
+  },
+  {
+    id: 'radio-tablawi',
+    name: 'إذاعة محمد محمود الطبلاوي',
+    description: 'نبرة مصرية أصيلة وتلاوات مباركة متواصلة.',
+    streamUrl: 'https://backup.qurango.net/radio/mohammad_altablaway',
+  },
+  {
+    id: 'radio-alafasy',
+    name: 'إذاعة مشاري راشد العفاسي',
+    description: 'بث مباشر لتلاوات الشيخ مشاري العفاسي.',
+    streamUrl: 'https://backup.qurango.net/radio/mishary_alafasi',
   },
   {
     id: 'radio-dosari',
@@ -72,27 +84,50 @@ export const QURAN_RADIOS: RadioStation[] = [
     streamUrl: 'https://backup.qurango.net/radio/idrees_abkr',
   },
   {
-    id: 'radio-qatami',
-    name: 'إذاعة ناصر القطامي',
-    description: 'مقاطع وختمات مرتلة ندية للشيخ ناصر القطامي.',
-    streamUrl: 'https://backup.qurango.net/radio/nasser_alqatami',
+    id: 'radio-tarateel',
+    name: 'إذاعة تراتيل قصيرة خاشعة',
+    description: 'مقاطع قصيرة مؤثرة للسكينة والتدبر.',
+    streamUrl: 'https://backup.qurango.net/radio/tarateel',
   },
 ];
 
 export const PRAYER_CITIES: PrayerCity[] = [
-  { id: 'cairo', nameAr: 'القاهرة، مصر', city: 'Cairo', country: 'Egypt', lat: 30.0444, lng: 31.2357 },
-  { id: 'alex', nameAr: 'الإسكندرية، مصر', city: 'Alexandria', country: 'Egypt', lat: 31.2001, lng: 29.9187 },
-  { id: 'makkah', nameAr: 'مكة المكرمة', city: 'Makkah', country: 'Saudi Arabia', lat: 21.4225, lng: 39.8262 },
-  { id: 'madinah', nameAr: 'المدينة المنورة', city: 'Madinah', country: 'Saudi Arabia', lat: 24.4672, lng: 39.6112 },
-  { id: 'riyadh', nameAr: 'الرياض، السعودية', city: 'Riyadh', country: 'Saudi Arabia', lat: 24.7136, lng: 46.6753 },
-  { id: 'jeddah', nameAr: 'جدة، السعودية', city: 'Jeddah', country: 'Saudi Arabia', lat: 21.4858, lng: 39.1925 },
-  { id: 'dubai', nameAr: 'دبي، الإمارات', city: 'Dubai', country: 'United Arab Emirates', lat: 25.2048, lng: 55.2708 },
-  { id: 'amman', nameAr: 'عمّان، الأردن', city: 'Amman', country: 'Jordan', lat: 31.9454, lng: 35.9284 },
-  { id: 'kuwait', nameAr: 'مدينة الكويت', city: 'Kuwait City', country: 'Kuwait', lat: 29.3759, lng: 47.9774 },
-  { id: 'doha', nameAr: 'الدوحة، قطر', city: 'Doha', country: 'Qatar', lat: 25.2854, lng: 51.531 },
-  { id: 'casablanca', nameAr: 'الدار البيضاء، المغرب', city: 'Casablanca', country: 'Morocco', lat: 33.5731, lng: -7.5898 },
-  { id: 'istanbul', nameAr: 'إسطنبول، تركيا', city: 'Istanbul', country: 'Turkey', lat: 41.0082, lng: 28.9784 },
-  { id: 'london', nameAr: 'لندن، بريطانيا', city: 'London', country: 'United Kingdom', lat: 51.5072, lng: -0.1276 },
+  // Egypt — major governorates (method 5 = Egyptian General Authority of Survey)
+  { id: 'cairo', nameAr: 'القاهرة، مصر', city: 'Cairo', country: 'Egypt', lat: 30.0444, lng: 31.2357, defaultMethod: 5 },
+  { id: 'giza', nameAr: 'الجيزة، مصر', city: 'Giza', country: 'Egypt', lat: 30.0131, lng: 31.2089, defaultMethod: 5 },
+  { id: 'alex', nameAr: 'الإسكندرية، مصر', city: 'Alexandria', country: 'Egypt', lat: 31.2001, lng: 29.9187, defaultMethod: 5 },
+  { id: 'mansoura', nameAr: 'المنصورة، مصر', city: 'Mansoura', country: 'Egypt', lat: 31.0409, lng: 31.3785, defaultMethod: 5 },
+  { id: 'tanta', nameAr: 'طنطا، مصر', city: 'Tanta', country: 'Egypt', lat: 30.7865, lng: 31.0004, defaultMethod: 5 },
+  { id: 'zagazig', nameAr: 'الزقازيق، مصر', city: 'Zagazig', country: 'Egypt', lat: 30.5877, lng: 31.502, defaultMethod: 5 },
+  { id: 'portsaid', nameAr: 'بورسعيد، مصر', city: 'Port Said', country: 'Egypt', lat: 31.2653, lng: 32.3019, defaultMethod: 5 },
+  { id: 'suez', nameAr: 'السويس، مصر', city: 'Suez', country: 'Egypt', lat: 29.9668, lng: 32.5498, defaultMethod: 5 },
+  { id: 'ismailia', nameAr: 'الإسماعيلية، مصر', city: 'Ismailia', country: 'Egypt', lat: 30.5965, lng: 32.2715, defaultMethod: 5 },
+  { id: 'damanhur', nameAr: 'دمنهور، مصر', city: 'Damanhur', country: 'Egypt', lat: 31.0341, lng: 30.4682, defaultMethod: 5 },
+  { id: 'damietta', nameAr: 'دمياط، مصر', city: 'Damietta', country: 'Egypt', lat: 31.4175, lng: 31.8144, defaultMethod: 5 },
+  { id: 'fayoum', nameAr: 'الفيوم، مصر', city: 'Faiyum', country: 'Egypt', lat: 29.3084, lng: 30.8428, defaultMethod: 5 },
+  { id: 'benisuef', nameAr: 'بني سويف، مصر', city: 'Beni Suef', country: 'Egypt', lat: 29.0661, lng: 31.0994, defaultMethod: 5 },
+  { id: 'minya', nameAr: 'المنيا، مصر', city: 'Minya', country: 'Egypt', lat: 28.0871, lng: 30.7618, defaultMethod: 5 },
+  { id: 'asyut', nameAr: 'أسيوط، مصر', city: 'Asyut', country: 'Egypt', lat: 27.1809, lng: 31.1837, defaultMethod: 5 },
+  { id: 'sohag', nameAr: 'سوهاج، مصر', city: 'Sohag', country: 'Egypt', lat: 26.5569, lng: 31.6948, defaultMethod: 5 },
+  { id: 'qena', nameAr: 'قنا، مصر', city: 'Qena', country: 'Egypt', lat: 26.1551, lng: 32.716, defaultMethod: 5 },
+  { id: 'luxor', nameAr: 'الأقصر، مصر', city: 'Luxor', country: 'Egypt', lat: 25.6872, lng: 32.6396, defaultMethod: 5 },
+  { id: 'aswan', nameAr: 'أسوان، مصر', city: 'Aswan', country: 'Egypt', lat: 24.0889, lng: 32.8998, defaultMethod: 5 },
+  { id: 'hurghada', nameAr: 'الغردقة، مصر', city: 'Hurghada', country: 'Egypt', lat: 27.2579, lng: 33.8116, defaultMethod: 5 },
+  { id: 'sharm', nameAr: 'شرم الشيخ، مصر', city: 'Sharm El Sheikh', country: 'Egypt', lat: 27.9158, lng: 34.33, defaultMethod: 5 },
+  { id: 'matrouh', nameAr: 'مرسى مطروح، مصر', city: 'Marsa Matruh', country: 'Egypt', lat: 31.3543, lng: 27.2373, defaultMethod: 5 },
+
+  // Arab & Islamic World (each using its official calculation method)
+  { id: 'makkah', nameAr: 'مكة المكرمة', city: 'Makkah', country: 'Saudi Arabia', lat: 21.4225, lng: 39.8262, defaultMethod: 4 },
+  { id: 'madinah', nameAr: 'المدينة المنورة', city: 'Madinah', country: 'Saudi Arabia', lat: 24.4672, lng: 39.6112, defaultMethod: 4 },
+  { id: 'riyadh', nameAr: 'الرياض، السعودية', city: 'Riyadh', country: 'Saudi Arabia', lat: 24.7136, lng: 46.6753, defaultMethod: 4 },
+  { id: 'jeddah', nameAr: 'جدة، السعودية', city: 'Jeddah', country: 'Saudi Arabia', lat: 21.4858, lng: 39.1925, defaultMethod: 4 },
+  { id: 'dubai', nameAr: 'دبي، الإمارات', city: 'Dubai', country: 'United Arab Emirates', lat: 25.2048, lng: 55.2708, defaultMethod: 16 },
+  { id: 'amman', nameAr: 'عمّان، الأردن', city: 'Amman', country: 'Jordan', lat: 31.9454, lng: 35.9284, defaultMethod: 23 },
+  { id: 'kuwait', nameAr: 'مدينة الكويت', city: 'Kuwait City', country: 'Kuwait', lat: 29.3759, lng: 47.9774, defaultMethod: 9 },
+  { id: 'doha', nameAr: 'الدوحة، قطر', city: 'Doha', country: 'Qatar', lat: 25.2854, lng: 51.531, defaultMethod: 10 },
+  { id: 'casablanca', nameAr: 'الدار البيضاء، المغرب', city: 'Casablanca', country: 'Morocco', lat: 33.5731, lng: -7.5898, defaultMethod: 21 },
+  { id: 'istanbul', nameAr: 'إسطنبول، تركيا', city: 'Istanbul', country: 'Turkey', lat: 41.0082, lng: 28.9784, defaultMethod: 13 },
+  { id: 'london', nameAr: 'لندن، بريطانيا', city: 'London', country: 'United Kingdom', lat: 51.5072, lng: -0.1276, defaultMethod: 3 },
 ];
 
 export async function searchQuranAyahs(keyword: string): Promise<QuranSearchResult[]> {
@@ -108,22 +143,35 @@ export async function searchQuranAyahs(keyword: string): Promise<QuranSearchResu
   return matches.slice(0, 40);
 }
 
-export async function fetchPrayerTimesByCity(city: PrayerCity): Promise<PrayerTimingsData> {
-  const url = `https://api.aladhan.com/v1/timingsByCity?city=${encodeURIComponent(
-    city.city
-  )}&country=${encodeURIComponent(city.country)}&method=5`;
+export async function fetchPrayerTimesByCity(
+  city: PrayerCity,
+  methodOverride: number | 'auto' = 'auto',
+  school: 0 | 1 = 0
+): Promise<PrayerTimingsData> {
+  const method = methodOverride === 'auto' ? (city.defaultMethod ?? 5) : methodOverride;
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  // Use exact coordinates + today's local date so Aladhan returns exact city timezone & date
+  const url = `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${city.lat}&longitude=${city.lng}&method=${method}&school=${school}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error('تعذّر جلب مواقيت الصلاة حالياً.');
   const json = await res.json();
-  const data = json.data;
-  return parseAladhanResponse(data);
+  return parseAladhanResponse(json.data);
 }
 
 export async function fetchPrayerTimesByCoords(
   lat: number,
-  lng: number
+  lng: number,
+  method: number = 5,
+  school: 0 | 1 = 0
 ): Promise<PrayerTimingsData> {
-  const url = `https://api.aladhan.com/v1/timings?latitude=${lat}&longitude=${lng}&method=5`;
+  const now = new Date();
+  const dd = String(now.getDate()).padStart(2, '0');
+  const mm = String(now.getMonth() + 1).padStart(2, '0');
+  const yyyy = now.getFullYear();
+  const url = `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${lat}&longitude=${lng}&method=${method}&school=${school}`;
   const res = await fetch(url);
   if (!res.ok) throw new Error('تعذّر جلب مواقيت الصلاة لموقعك.');
   const json = await res.json();
@@ -167,7 +215,284 @@ export function calculateQiblaBearing(lat: number, lng: number): number {
   return (bearing + 360) % 360;
 }
 
+const REFAAT_SURAHS = [
+  1, 10, 11, 12, 17, 18, 19, 20, 48, 54, 55, 56, 69, 72, 73, 75, 76, 77, 78, 79,
+  81, 82, 83, 85, 86, 87, 88, 89, 96, 98, 100,
+];
+
+const SAYYAD_SURAHS = [
+  2, 3, 4, 5, 6, 7, 9, 10, 11, 12, 13, 16, 17, 19, 20, 21, 22, 24, 26, 27, 28, 29,
+  32, 33, 35, 38, 40, 41, 42, 43, 45, 46, 47, 52, 53, 54, 59, 60, 67, 68, 69, 77,
+  78, 79, 80, 81, 82, 87, 88, 89, 90, 91, 92, 94, 95, 96, 97, 98, 99, 100, 101,
+  102, 103, 104, 105,
+];
+
 export const RECITERS: Reciter[] = [
+  // ================= كبار مشايخ مصر =================
+  {
+    id: 'husary',
+    name: 'محمود خليل الحصري',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r1',
+    description: 'مدرسة الضبط والإتقان، مثالي للمراجعة وتصحيح التلاوة.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'husary-mujawwad',
+    name: 'محمود خليل الحصري (المجوّد)',
+    style: 'مجوّد · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r2',
+    description: 'الختمة المجوّدة الكاملة بشيخ عموم المقارئ المصرية.',
+    isEgyptian: true,
+    riwayahTag: 'mujawwad',
+  },
+  {
+    id: 'husary-muallim',
+    name: 'محمود خليل الحصري (المعلّم)',
+    style: 'المصحف المعلّم · للحفظ',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r6',
+    description: 'النسخة التعليمية المثالية للحفظ وتكرار الآيات.',
+    isEgyptian: true,
+    riwayahTag: 'muallim',
+  },
+  {
+    id: 'minshawi',
+    name: 'محمد صديق المنشاوي',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-minshawi/r1',
+    description: 'صوت خاشع مؤثر يبعث السكينة والتدبر في معاني الآيات.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'minshawi-mujawwad',
+    name: 'محمد صديق المنشاوي (المجوّد)',
+    style: 'مجوّد · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-minshawi/r2',
+    description: 'أروع التلاوات المجوّدة الباكية الخاشعة في تاريخ مصر.',
+    isEgyptian: true,
+    riwayahTag: 'mujawwad',
+  },
+  {
+    id: 'minshawi-muallim',
+    name: 'محمد صديق المنشاوي (المعلّم)',
+    style: 'المصحف المعلّم · مع الأطفال',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-minshawi/r3',
+    description: 'المصحف المعلّم بترديد الأطفال لتسهيل الحفظ والإتقان.',
+    isEgyptian: true,
+    riwayahTag: 'muallim',
+  },
+  {
+    id: 'abdulbasit',
+    name: 'عبد الباسط عبد الصمد',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r3',
+    description: 'أداء كلاسيكي رفيع يحمل روح المدرسة المصرية الأصيلة.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'abdulbasit-mujawwad',
+    name: 'عبد الباسط عبد الصمد (المجوّد)',
+    style: 'مجوّد · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdulbasit-abdulsamad/r1',
+    description: 'الحنجرة الذهبية في أبدع ختمة مجوّدة كاملة.',
+    isEgyptian: true,
+    riwayahTag: 'mujawwad',
+  },
+  {
+    id: 'mustafa-ismail',
+    name: 'مصطفى إسماعيل',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mustafa-ismail/r1',
+    description: 'أمير المقامات القرآنية وبلاغة الأداء الصوتي الفريد.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'mustafa-ismail-mujawwad',
+    name: 'مصطفى إسماعيل (المجوّد)',
+    style: 'مجوّد · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mustafa-ismail/r2',
+    description: 'ختمة مجوّدة كاملة بروائع التنقلات النغمية والتفسير الصوتي.',
+    isEgyptian: true,
+    riwayahTag: 'mujawwad',
+  },
+  {
+    id: 'banna',
+    name: 'محمود علي البنا',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-banna/r1',
+    description: 'صوت عذب ندي يجمع بين الوقار وحلاوة النبرة المصرية.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'banna-mujawwad',
+    name: 'محمود علي البنا (المجوّد)',
+    style: 'مجوّد · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-banna/r2',
+    description: 'الختمة المجوّدة الكاملة بصوت الشيخ محمود علي البنا.',
+    isEgyptian: true,
+    riwayahTag: 'mujawwad',
+  },
+  {
+    id: 'tablawi',
+    name: 'محمد محمود الطبلاوي',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-tablawi/r1',
+    description: 'قارئ مصر الأصيل بنبرته القوية وأدائه الراسخ.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'tablawi-mujawwad',
+    name: 'محمد محمود الطبلاوي (المجوّد)',
+    style: 'مجوّد · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-tablawi/r2',
+    description: 'المصحف المجوّد الكامل لفضيلة الشيخ محمد محمود الطبلاوي.',
+    isEgyptian: true,
+    riwayahTag: 'mujawwad',
+  },
+  {
+    id: 'refaat',
+    name: 'محمد رفعت (تسجيلات نادرة)',
+    style: 'تراث إذاعي · 31 سورة متوفرة',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-refaat/r1',
+    description: 'قيثارة السماء ومؤسس إذاعة القرآن الكريم بمصر.',
+    isEgyptian: true,
+    riwayahTag: 'mujawwad',
+    availableSurahs: REFAAT_SURAHS,
+  },
+  {
+    id: 'sayyad',
+    name: 'شعبان الصياد (تسجيلات مختارة)',
+    style: 'تراث مصري · 65 سورة متوفرة',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/shaban-sayyad/r1',
+    description: 'أداء مصري عميق خاشع يحمل أصالة الرعيل الذهبي.',
+    isEgyptian: true,
+    riwayahTag: 'mujawwad',
+    availableSurahs: SAYYAD_SURAHS,
+  },
+  {
+    id: 'jibreel',
+    name: 'محمد جبريل',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-jibreel/r1',
+    description: 'أحد أشهر قراء التراويح بالقاهرة بصوته الرخيم الخاشع.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'naina',
+    name: 'أحمد نعينع',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/ahmad-naina/r1',
+    description: 'طبيب وقارئ مصر الشهير بتلاواته المتقنة الرصينة.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'kamel',
+    name: 'عبد الله كامل',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdullah-kamel/r1',
+    description: 'الشيخ الكفيف الراحل بصوته الشجي المؤثر الذي أحبته القلوب.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'hassan-saleh',
+    name: 'حسن صالح',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/hassan-saleh/r1',
+    description: 'تلاوة هادئة ندية بصوت دافئ يبعث الطمأنينة.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'yasser-salama',
+    name: 'ياسر سلامة',
+    style: 'مرتل · حدر وتلاوة سريعة',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/yasser-salama/r1',
+    description: 'مثالي لمراجعة الحفظ اليومي وسماع الأجزاء بسرعة متزنة.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'lahouni',
+    name: 'مصطفى اللاهوني',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mustafa-lahouni/r1',
+    description: 'أسلوب مصري وقور واضح المخارج ومريح للاستماع.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'abdulhakam',
+    name: 'محمود عبد الحكم',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-abdulhakam/r1',
+    description: 'من أعلام إذاعة القرآن الكريم المصرية بأدائه الهادئ الخاشع.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'ahmad-amer',
+    name: 'أحمد عامر',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/ahmad-amer/r1',
+    description: 'شيخ المقارئ الراحل بصوته الوقور وضبطه العالي.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'shahat',
+    name: 'عبد الرحمن الشحات',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdulrahman-shahat/r1',
+    description: 'من الأصوات المصرية الشابة المتقنة العذبة.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'sayed-ramadan',
+    name: 'سيد رمضان',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/sayed-ramadan/r1',
+    description: 'قارئ مصري قدير يجمع بين الرصانة والخشوع.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+  },
+
+  // ================= مشاهير القراء في العالم الإسلامي =================
   {
     id: 'alafasy',
     name: 'مشاري راشد العفاسي',
@@ -175,30 +500,7 @@ export const RECITERS: Reciter[] = [
     country: 'الكويت',
     serverBase: 'https://server8.mp3quran.net/afs',
     description: 'تلاوة ندية خاشعة تجمع بين جودة الأداء ووضوح المخارج.',
-  },
-  {
-    id: 'husary',
-    name: 'محمود خليل الحصري',
-    style: 'مرتل · حفص عن عاصم',
-    country: 'مصر',
-    serverBase: 'https://server13.mp3quran.net/husr',
-    description: 'مدرسة الضبط والإتقان، مثالي للمراجعة وتصحيح التلاوة.',
-  },
-  {
-    id: 'minshawi',
-    name: 'محمد صديق المنشاوي',
-    style: 'مرتل · حفص عن عاصم',
-    country: 'مصر',
-    serverBase: 'https://server10.mp3quran.net/minsh',
-    description: 'صوت خاشع مؤثر يبعث السكينة والتدبر في معاني الآيات.',
-  },
-  {
-    id: 'abdulbasit',
-    name: 'عبد الباسط عبد الصمد',
-    style: 'مرتل · حفص عن عاصم',
-    country: 'مصر',
-    serverBase: 'https://server7.mp3quran.net/basit',
-    description: 'أداء كلاسيكي رفيع يحمل روح المدرسة المصرية الأصيلة.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'maher',
@@ -207,6 +509,7 @@ export const RECITERS: Reciter[] = [
     country: 'السعودية',
     serverBase: 'https://server12.mp3quran.net/maher',
     description: 'تلاوة سلسة هادئة من رحاب المسجد الحرام مناسبة للختمات اليومية.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'sudais',
@@ -215,6 +518,7 @@ export const RECITERS: Reciter[] = [
     country: 'السعودية',
     serverBase: 'https://server11.mp3quran.net/sds',
     description: 'إمام المسجد الحرام بنبرته الواضحة وأسلوبه المميز.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'dosari',
@@ -223,14 +527,7 @@ export const RECITERS: Reciter[] = [
     country: 'السعودية',
     serverBase: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1',
     description: 'تلاوات مؤثرة بخشوع عميق من محراب المسجد الحرام.',
-  },
-  {
-    id: 'abkar',
-    name: 'إدريس أبكر',
-    style: 'مرتل · حفص عن عاصم',
-    country: 'اليمن',
-    serverBase: 'https://cdn.mp3quran.net/audio/idrees-abkar/r1',
-    description: 'صوت ندي خاشع معروف بصفائه وحسن وقوفه على المعاني.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'shuraim',
@@ -239,6 +536,43 @@ export const RECITERS: Reciter[] = [
     country: 'السعودية',
     serverBase: 'https://cdn.mp3quran.net/audio/saud-shuraim/r1',
     description: 'أسلوب رصين متزن عُرف به في صلوات الحرم المكي لسنوات.',
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'hudhaifi',
+    name: 'علي بن عبد الرحمن الحذيفي',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/ali-hudhaifi/r1',
+    description: 'إمام المسجد النبوي بنبرة وقورة وضبط متقن.',
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'ali-jaber',
+    name: 'علي جابر',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/ali-jaber/r1',
+    description: 'إمام المسجد الحرام الراحل بصوته الندي المحفور في الذاكرة.',
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'ghamdi',
+    name: 'سعد الغامدي',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/saad-ghamdi/r1',
+    description: 'تلاوة مريحة هادئة من أحب الأصوات للورد اليومي.',
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'shatri',
+    name: 'أبو بكر الشاطري',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/abubakr-shatri/r1',
+    description: 'أداء مميز سلس سريع الفهم ومحبب للمستمعين.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'qatami',
@@ -247,6 +581,16 @@ export const RECITERS: Reciter[] = [
     country: 'السعودية',
     serverBase: 'https://cdn.mp3quran.net/audio/nasser-qatami/r1',
     description: 'تلاوة مفعمة بالتدبر والسكينة ونبرة شجية محببة.',
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'abkar',
+    name: 'إدريس أبكر',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'اليمن',
+    serverBase: 'https://cdn.mp3quran.net/audio/idrees-abkar/r1',
+    description: 'صوت ندي خاشع معروف بصفائه وحسن وقوفه على المعاني.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'ajmi',
@@ -255,6 +599,7 @@ export const RECITERS: Reciter[] = [
     country: 'السعودية',
     serverBase: 'https://cdn.mp3quran.net/audio/ahmad-ajmi/r1',
     description: 'أداء مميز متدفق يجمع بين القوة والصفاء الصوتي.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'jalil',
@@ -263,6 +608,7 @@ export const RECITERS: Reciter[] = [
     country: 'السعودية',
     serverBase: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1',
     description: 'تلاوة هادئة تملأ القلب طمأنينة وخشوعاً.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'fares',
@@ -271,6 +617,7 @@ export const RECITERS: Reciter[] = [
     country: 'اليمن',
     serverBase: 'https://cdn.mp3quran.net/audio/fares-abbad/r1',
     description: 'أداء عذب منضبط مناسب للاستماع الطويل والورد اليومي.',
+    riwayahTag: 'murattal',
   },
   {
     id: 'ayyub',
@@ -279,6 +626,16 @@ export const RECITERS: Reciter[] = [
     country: 'السعودية',
     serverBase: 'https://cdn.mp3quran.net/audio/muhammad-ayyub/r2',
     description: 'إمام المسجد النبوي الراحل بصوته الوقور الأصيل.',
+    riwayahTag: 'murattal',
+  },
+  {
+    id: 'hani-rifai',
+    name: 'هاني الرفاعي',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/hani-rifai/r1',
+    description: 'تلاوة مؤثرة خاشعة تلامس القلوب بسكينتها.',
+    riwayahTag: 'murattal',
   },
 ];
 
@@ -298,7 +655,8 @@ export function extractYouTubeId(input: string): string | null {
 
 export function getSurahAudioUrl(reciter: Reciter, surahNumber: number): string {
   const padded = String(surahNumber).padStart(3, '0');
-  return `${reciter.serverBase}/${padded}.mp3`;
+  const base = reciter.serverBase.replace(/\/+$/, '');
+  return `${base}/${padded}.mp3`;
 }
 
 const surahListCache = new Map<string, SurahSummary[]>();

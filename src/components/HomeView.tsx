@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
-import { ArrowLeft, BookOpen, Compass, Copy, Download, Headphones, Play, RefreshCw } from 'lucide-react';
-import { ActiveTab } from '../types/app';
-import { FEATURED_IMAGE_PATHS } from '../lib/quranApi';
+import React, { useEffect, useState } from 'react';
+import { ArrowLeft, BookOpen, Compass, Copy, Download, Headphones, Play, RefreshCw, Video } from 'lucide-react';
+import { ActiveTab, PrayerTimingsData } from '../types/app';
+import { FEATURED_IMAGE_PATHS, RECITERS } from '../lib/quranApi';
+import { PRAYER_CACHE_STORAGE_KEY, formatTime12h } from '../lib/prayerAlerts';
 import { downloadVerseCardPng } from '../lib/cardGenerator';
 import { useAuth } from '../contexts/AuthContext';
 import { useAudio } from '../contexts/AudioContext';
 import { DAILY_HABITS, DAILY_VERSES, LESSONS, LIBRARY_FILES, PROPHETIC_DRINKS } from '../data/content';
+import { CURATED_BOOKS, CURATED_VIDEOS } from '../data/mediaCatalog';
 import { SafeImage } from './SafeImage';
 
 interface HomeViewProps {
@@ -18,11 +20,57 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
   const { playSurah } = useAudio();
   const [verseIdx, setVerseIdx] = useState<number>(() => new Date().getDate() % DAILY_VERSES.length);
   const [verseCopied, setVerseCopied] = useState(false);
+  const [nextPrayerBanner, setNextPrayerBanner] = useState<{ label: string; time12: string; city: string } | null>(null);
+
+  useEffect(() => {
+    const computeNext = () => {
+      try {
+        const raw = localStorage.getItem(PRAYER_CACHE_STORAGE_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw) as { cityName?: string; timings?: PrayerTimingsData };
+        const t = parsed.timings;
+        if (!t) return;
+        const now = new Date();
+        const nowMins = now.getHours() * 60 + now.getMinutes();
+        const list: { key: keyof Pick<PrayerTimingsData, 'Fajr' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha'>; label: string }[] = [
+          { key: 'Fajr', label: 'الفجر' },
+          { key: 'Dhuhr', label: 'الظهر' },
+          { key: 'Asr', label: 'العصر' },
+          { key: 'Maghrib', label: 'المغرب' },
+          { key: 'Isha', label: 'العشاء' },
+        ];
+        for (const item of list) {
+          const val = t[item.key];
+          if (!val || !val.includes(':')) continue;
+          const [h, m] = val.split(':').map(Number);
+          if (h * 60 + m > nowMins) {
+            setNextPrayerBanner({
+              label: item.label,
+              time12: formatTime12h(val),
+              city: parsed.cityName || 'القاهرة، مصر',
+            });
+            return;
+          }
+        }
+        setNextPrayerBanner({
+          label: 'الفجر',
+          time12: formatTime12h(t.Fajr),
+          city: parsed.cityName || 'القاهرة، مصر',
+        });
+      } catch {
+        // ignore storage errors
+      }
+    };
+    computeNext();
+    window.addEventListener('mishkat-prayer-cache-updated', computeNext);
+    return () => window.removeEventListener('mishkat-prayer-cache-updated', computeNext);
+  }, []);
 
   const currentVerse = DAILY_VERSES[verseIdx];
   const lastSurah = profile?.lastSurahNumber || 1;
   const completedJuzCount = profile?.khatmaCompletedJuz?.length || 0;
   const completedLessonsCount = Object.values(completedLessons).filter(Boolean).length;
+  const egyptRecitersCount = RECITERS.filter((r) => r.isEgyptian).length;
 
   const handleCopyVerse = async () => {
     try {
@@ -68,8 +116,29 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
                 <Play className="w-4 h-4 fill-current text-[#144535] dark:text-[#C9A45C]" />
                 استمع لسورة يس
               </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('videos')}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-lg text-[#144535] dark:text-[#C9A45C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] text-sm font-medium transition-colors whitespace-nowrap"
+              >
+                <Video className="w-4 h-4" />
+                الدروس المرئية ({CURATED_VIDEOS.length})
+              </button>
             </div>
-            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-6">
+            {nextPrayerBanner && (
+              <button
+                type="button"
+                onClick={() => onNavigate('prayers')}
+                className="mt-5 inline-flex items-center gap-2 text-xs text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#C9A45C] self-start tabular-nums"
+              >
+                <Compass className="w-3.5 h-3.5 text-[#144535] dark:text-[#C9A45C]" />
+                الصلاة القادمة ({nextPrayerBanner.city}):{' '}
+                <strong className="font-semibold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                  {nextPrayerBanner.label} — {nextPrayerBanner.time12}
+                </strong>
+              </button>
+            )}
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-4">
               برعاية وتطوير: <strong className="font-semibold text-[#144535] dark:text-[#C9A45C]">محمد رمضان الحرباوي</strong>
             </p>
           </div>
@@ -182,14 +251,14 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
                 className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
               />
             </button>
-            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1.5">
-              6 قرّاء · بث صوتي مباشر · تحكم بالسرعة
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1.5 tabular-nums">
+              {RECITERS.length} قارئاً ({egyptRecitersCount} من مشايخ مصر) · مقارنة التلاوات
             </p>
             <h3 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-2">
               التلاوات الصوتية الخاشعة
             </h3>
             <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] mb-4 flex-1">
-              استمع لكامل المصحف بأصوات العفاسي، الحصري، المنشاوي، عبد الباسط، ماهر المعيقلي، والسديس مع مشغل دائم وتكرار السورة.
+              استمع لكامل المصحف بأصوات كبار مشايخ مصر كالحصري والمنشاوي وعبد الباسط ومصطفى إسماعيل والبنا والطبلاوي ومحمد رفعت، مع مقارنة فورية بين القراء.
             </p>
             <button
               type="button"
@@ -216,13 +285,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
               />
             </button>
             <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1.5 tabular-nums">
-              {LESSONS.length} دروس · {LIBRARY_FILES.length} ملفات للتحميل
+              {CURATED_VIDEOS.length} فيديو · {CURATED_BOOKS.length} كتاب ومصحف · {LIBRARY_FILES.length} ملف
             </p>
             <h3 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-2">
-              الدروس والمكتبة والملفات
+              المكتبة والكتب والدروس المرئية
             </h3>
             <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] mb-4 flex-1">
-              سلاسل مرتبة في التجويد والتفسير الميسر والتدبر مع إمكانية تحميل جداول الختمات وكتيبات الأذكار كملفات مهيأة للطباعة.
+              سلاسل مرتبة في التجويد المصوّر وتفسير الشعراوي والسيرة وقصص الأنبياء مع أمهات الكتب والمصاحف المعتمدة وجداول الختمات الجاهزة للطباعة.
             </p>
             <button
               type="button"

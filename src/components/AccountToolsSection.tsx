@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, BellRing, Calculator, Plus, Trash2 } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
+import { formatTime12h } from '../lib/prayerAlerts';
 
 export interface ReminderItem {
   id: string;
@@ -282,7 +283,7 @@ export const AccountToolsSection: React.FC<AccountToolsSectionProps> = ({ onTest
                     {item.title}
                   </div>
                   <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
-                    {item.time} · {item.category}
+                    {formatTime12h(item.time)} · {item.category}
                   </div>
                 </div>
               </div>

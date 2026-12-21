@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BookOpen, Heart, Pause, Play, Radio, Search } from 'lucide-react';
+import { ArrowLeftRight, BookOpen, Heart, Pause, Play, Radio, Search } from 'lucide-react';
 import { QURAN_RADIOS, RECITERS, cleanSurahName, fetchSurahList } from '../lib/quranApi';
 import { useAudio } from '../contexts/AudioContext';
 import { SurahSummary } from '../types/app';
@@ -9,6 +9,8 @@ interface RecitationsViewProps {
 }
 
 const FAV_KEY = 'mishkat_fav_surahs_v1';
+
+type ReciterGroup = 'all' | 'egypt' | 'mujawwad' | 'muallim' | 'world';
 
 export const RecitationsView: React.FC<RecitationsViewProps> = ({ onOpenSurah }) => {
   const {
@@ -21,7 +23,15 @@ export const RecitationsView: React.FC<RecitationsViewProps> = ({ onOpenSurah })
   } = useAudio();
   const [surahs, setSurahs] = useState<SurahSummary[]>([]);
   const [search, setSearch] = useState('');
+  const [reciterSearch, setReciterSearch] = useState('');
+  const [reciterGroup, setReciterGroup] = useState<ReciterGroup>('all');
   const [filterType, setFilterType] = useState<'all' | 'Meccan' | 'Medinan' | 'fav'>('all');
+
+  // Side-by-side Reciter Comparison Tool
+  const [compareA, setCompareA] = useState<string>('husary');
+  const [compareB, setCompareB] = useState<string>('minshawi-mujawwad');
+  const [compareSurahNum, setCompareSurahNum] = useState<number>(1);
+
   const [favorites, setFavorites] = useState<number[]>(() => {
     try {
       const saved = localStorage.getItem(FAV_KEY);
@@ -51,8 +61,29 @@ export const RecitationsView: React.FC<RecitationsViewProps> = ({ onOpenSurah })
     });
   };
 
+  const egyptCount = useMemo(() => RECITERS.filter((r) => r.isEgyptian).length, []);
+
+  const filteredReciters = useMemo(() => {
+    const q = reciterSearch.trim().toLowerCase();
+    return RECITERS.filter((r) => {
+      if (reciterGroup === 'egypt' && !r.isEgyptian) return false;
+      if (reciterGroup === 'world' && r.isEgyptian) return false;
+      if (reciterGroup === 'mujawwad' && r.riwayahTag !== 'mujawwad') return false;
+      if (reciterGroup === 'muallim' && r.riwayahTag !== 'muallim') return false;
+      if (!q) return true;
+      return (
+        r.name.toLowerCase().includes(q) ||
+        r.country.toLowerCase().includes(q) ||
+        r.style.toLowerCase().includes(q)
+      );
+    });
+  }, [reciterGroup, reciterSearch]);
+
   const filtered = useMemo(() => {
     return surahs.filter((s) => {
+      if (selectedReciter.availableSurahs && !selectedReciter.availableSurahs.includes(s.number)) {
+        return false;
+      }
       if (filterType === 'fav' && !favorites.includes(s.number)) return false;
       if (filterType === 'Meccan' && s.revelationType !== 'Meccan') return false;
       if (filterType === 'Medinan' && s.revelationType !== 'Medinan') return false;
@@ -64,16 +95,21 @@ export const RecitationsView: React.FC<RecitationsViewProps> = ({ onOpenSurah })
         String(s.number) === q
       );
     });
-  }, [surahs, search, filterType, favorites]);
+  }, [surahs, search, filterType, favorites, selectedReciter]);
+
+  const reciterAObj = RECITERS.find((r) => r.id === compareA) || RECITERS[0];
+  const reciterBObj = RECITERS.find((r) => r.id === compareB) || RECITERS[1];
+  const compareSurahObj = surahs.find((s) => s.number === compareSurahNum);
+  const compareSurahName = compareSurahObj ? cleanSurahName(compareSurahObj.name) : 'الفاتحة';
 
   return (
     <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28 space-y-12">
       <div className="border-b border-[#E5DFD3] dark:border-[#28362F] pb-6">
-        <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
-          بث صوتي متواصل · 114 سورة · إذاعات مباشرة على مدار الساعة
+        <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1 tabular-nums">
+          {RECITERS.length} قارئاً وختمة ({egyptCount} من كبار مشايخ مصر) · {QURAN_RADIOS.length} إذاعة مباشرة
         </p>
         <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-          التلاوات والإذاعات المباشرة
+          التلاوات ومشايخ مصر والإذاعات المباشرة
         </h1>
       </div>
 
@@ -120,13 +156,147 @@ export const RecitationsView: React.FC<RecitationsViewProps> = ({ onOpenSurah })
         </div>
       </section>
 
-      {/* Reciter Selector Grid */}
-      <section>
-        <h2 className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] mb-4">
-          اختر القارئ المفضل
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {RECITERS.map((reciter) => {
+      {/* Side-by-Side Audio Reciter Comparison Tool */}
+      <section className="rounded-2xl border border-[#C9A45C]/50 bg-[#FEFDF9] dark:bg-[#15201B] p-6 space-y-5">
+        <div className="space-y-1">
+          <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
+            <ArrowLeftRight className="w-5 h-5 text-[#144535] dark:text-[#C9A45C]" />
+            مقارنة التلاوة بين قارئين
+          </h2>
+          <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+            اختر سورة واحدة وبدّل بين صوتَي قارئين مباشرة للاستماع إلى الفرق في الأداء والمقامات.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-end">
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9]">
+              السورة للمقارنة
+            </label>
+            <select
+              value={compareSurahNum}
+              onChange={(e) => setCompareSurahNum(Number(e.target.value))}
+              className="w-full px-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+            >
+              {(surahs.length > 0
+                ? surahs
+                : [{ number: 1, name: 'سُورَةُ ٱلْفَاتِحَةِ' }, { number: 18, name: 'سُورَةُ الكَهْفِ' }, { number: 36, name: 'سُورَةُ يسٓ' }, { number: 55, name: 'سُورَةُ الرَّحْمَٰن' }, { number: 67, name: 'سُورَةُ المُلْكِ' }]
+              ).map((s) => (
+                <option key={s.number} value={s.number}>
+                  {s.number}. {cleanSurahName(s.name)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9]">
+              القارئ الأول
+            </label>
+            <div className="flex items-center gap-2">
+              <select
+                value={compareA}
+                onChange={(e) => setCompareA(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+              >
+                {RECITERS.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => playSurah(compareSurahNum, compareSurahName, reciterAObj)}
+                disabled={
+                  Boolean(
+                    reciterAObj.availableSurahs &&
+                      !reciterAObj.availableSurahs.includes(compareSurahNum)
+                  )
+                }
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium shrink-0 disabled:opacity-40"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                تشغيل
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9]">
+              القارئ الثاني
+            </label>
+            <div className="flex items-center gap-2">
+              <select
+                value={compareB}
+                onChange={(e) => setCompareB(e.target.value)}
+                className="flex-1 min-w-0 px-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+              >
+                {RECITERS.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => playSurah(compareSurahNum, compareSurahName, reciterBObj)}
+                disabled={
+                  Boolean(
+                    reciterBObj.availableSurahs &&
+                      !reciterBObj.availableSurahs.includes(compareSurahNum)
+                  )
+                }
+                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#8A6A2F] hover:bg-[#725725] dark:bg-[#C9A45C] dark:text-[#101714] text-white text-xs font-medium shrink-0 disabled:opacity-40"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                تشغيل
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Reciter Selector Grid with Egypt & Style Filters */}
+      <section className="space-y-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
+            {[
+              { id: 'all' as const, label: `الكل (${RECITERS.length})` },
+              { id: 'egypt' as const, label: `مشايخ مصر (${egyptCount})` },
+              { id: 'mujawwad' as const, label: 'المصحف المجوّد' },
+              { id: 'muallim' as const, label: 'المصحف المعلّم' },
+              { id: 'world' as const, label: 'باقي العالم الإسلامي' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setReciterGroup(tab.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  reciterGroup === tab.id
+                    ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
+                    : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full lg:w-72">
+            <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={reciterSearch}
+              onChange={(e) => setReciterSearch(e.target.value)}
+              placeholder="ابحث باسم القارئ..."
+              className="w-full pr-9 pl-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 max-h-[540px] overflow-y-auto pl-1">
+          {filteredReciters.map((reciter) => {
             const active = selectedReciter.id === reciter.id;
             return (
               <button
@@ -162,6 +332,12 @@ export const RecitationsView: React.FC<RecitationsViewProps> = ({ onOpenSurah })
 
       {/* Filter & Surah List */}
       <section className="space-y-5">
+        {selectedReciter.availableSurahs && (
+          <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] bg-[#C9A45C]/10 rounded-lg px-4 py-2.5">
+            تُعرض هنا السور النادرة المسجّلة والمتوفرة رسمياً بصوت الشيخ {selectedReciter.name} ({selectedReciter.availableSurahs.length} سورة).
+          </p>
+        )}
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="relative w-full sm:max-w-xs">
             <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2" />
