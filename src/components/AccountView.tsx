@@ -1,16 +1,21 @@
 import React, { useState } from 'react';
-import { BookOpen, LogOut, Trash2 } from 'lucide-react';
+import { BookOpen, LogOut, Megaphone, Plus, ShieldCheck, Trash2, Video } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LESSONS } from '../data/content';
+import { AdminTab } from '../types/app';
 import { AccountToolsSection } from './AccountToolsSection';
-import { OwnerDashboard } from './OwnerDashboard';
 
 interface AccountViewProps {
   onOpenSurah: (surahNumber: number) => void;
   onTestReminder: (title: string) => void;
+  onOpenAdmin?: (tab: AdminTab) => void;
 }
 
-export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah, onTestReminder }) => {
+export const AccountView: React.FC<AccountViewProps> = ({
+  onOpenSurah,
+  onTestReminder,
+  onOpenAdmin,
+}) => {
   const {
     user,
     isOwner,
@@ -121,8 +126,57 @@ export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah, onTestRem
         </button>
       </div>
 
-      {/* Owner Control Panel (strictly for verified platform owner) */}
-      {isOwner && <OwnerDashboard onPreviewNotice={onTestReminder} />}
+      {/* Owner Control Panel Shortcut Card */}
+      {isOwner && onOpenAdmin && (
+        <section className="rounded-2xl border border-[#C9A45C]/60 bg-[#FEFDF9] dark:bg-[#15201B] p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-1">
+            <p className="text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C] inline-flex items-center gap-1.5">
+              <ShieldCheck className="w-4 h-4" />
+              صلاحيات المالك الموثّق
+            </p>
+            <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              لوحة التحكم والإحصائيات المستقلة
+            </h2>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+              تابع الأعضاء والنشاط الأخير وإحصائيات الختمة، وأضف الفيديوهات والكتب والإشعارات العامة من صفحة واحدة.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenAdmin('overview')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              فتح لوحة التحكم
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenAdmin('videos')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] text-xs font-medium hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+            >
+              <Video className="w-3.5 h-3.5" />
+              إضافة فيديو
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenAdmin('books')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] text-xs font-medium hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              إضافة كتاب
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenAdmin('announcements')}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] text-xs font-medium hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              إشعار عام
+            </button>
+          </div>
+        </section>
+      )}
 
       {/* Summary Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E5DFD3] dark:bg-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl overflow-hidden">

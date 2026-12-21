@@ -1,12 +1,14 @@
 import React from 'react';
 import { ActiveTab } from '../types/app';
 import { PWAInstallButton } from './PWAInstallButton';
+import { useAuth } from '../contexts/AuthContext';
 
 interface FooterProps {
   onNavigate: (tab: ActiveTab) => void;
 }
 
 export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
+  const { isOwner } = useAuth();
   const go = (tab: ActiveTab) => {
     onNavigate(tab);
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -21,7 +23,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               مشكاة
             </div>
             <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
-              منصة عربية للقرآن الكريم، التلاوات، الدروس، المكتبة، زاد الصحة، والسبحة الإلكترونية.
+              منصة عربية للقرآن الكريم، التلاوات، الدروس، الفيديوهات، المكتبة، زاد الصحة، والسبحة الإلكترونية.
             </p>
           </div>
 
@@ -38,8 +40,11 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <button type="button" onClick={() => go('lessons')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
               الدروس
             </button>
+            <button type="button" onClick={() => go('videos')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
+              الفيديوهات
+            </button>
             <button type="button" onClick={() => go('library')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
-              المكتبة والملفات
+              المكتبة والكتب
             </button>
             <button type="button" onClick={() => go('wellness')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
               زاد الصحة والمشروبات
@@ -56,6 +61,11 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <button type="button" onClick={() => go('account')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
               حسابي
             </button>
+            {isOwner && (
+              <button type="button" onClick={() => go('admin')} className="text-[#8A6A2F] dark:text-[#C9A45C] hover:underline">
+                لوحة التحكم
+              </button>
+            )}
           </nav>
         </div>
 

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   collection,
   deleteDoc,
@@ -12,6 +12,8 @@ import {
   where,
 } from 'firebase/firestore';
 import {
+  Activity,
+  BarChart3,
   Bell,
   BookOpen,
   Check,
@@ -20,21 +22,24 @@ import {
   Megaphone,
   Pin,
   Plus,
+  Search,
   ShieldCheck,
   Trash2,
+  UserPlus,
   Users,
   Video,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { extractYouTubeId } from '../lib/quranApi';
 import {
+  ActiveTab,
+  AdminTab,
   AnnouncementRecord,
   BookResourceItem,
   CommunityPostRecord,
   VideoLessonItem,
 } from '../types/app';
-import { useAuth } from '../contexts/AuthContext';
-import { LESSONS, LIBRARY_FILES, PROPHETIC_DRINKS } from '../data/content';
+import { OWNER_EMAIL, useAuth } from '../contexts/AuthContext';
 import { BOOK_CATEGORIES, CURATED_BOOKS, CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 
 interface RegisteredUserSummary {
@@ -43,10 +48,32 @@ interface RegisteredUserSummary {
   email: string;
   khatmaCount: number;
   lastSurahNumber: number;
+  fontSize: number;
+  preferredReciterId: string;
+  createdAtMs: number;
+}
+
+interface DynamicVideoRow extends VideoLessonItem {
+  createdAtMs: number;
+}
+
+interface DynamicBookRow extends BookResourceItem {
+  createdAtMs: number;
+}
+
+interface ActivityEntry {
+  id: string;
+  kind: 'announcement' | 'video' | 'book' | 'post' | 'user';
+  title: string;
+  detail: string;
+  timestampMs: number;
 }
 
 interface OwnerDashboardProps {
+  initialTab?: AdminTab;
+  standalone?: boolean;
   onPreviewNotice: (message: string) => void;
+  onNavigate?: (tab: ActiveTab) => void;
 }
 
 const FIREBASE_AUTH_SETTINGS_URL =
@@ -64,17 +91,47 @@ const TYPE_LABELS: Record<AnnouncementRecord['type'], string> = {
   urgent: 'تنبيه هام',
 };
 
-export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice }) => {
+const ACTIVITY_META: Record<ActivityEntry['kind'], { label: string; color: string }> = {
+  announcement: { label: 'إشعار عام', color: 'text-[#8A6A2F] dark:text-[#C9A45C]' },
+  video: { label: 'فيديو جديد', color: 'text-[#144535] dark:text-[#84C9AF]' },
+  book: { label: 'كتاب / مصحف', color: 'text-[#265D56] dark:text-[#7FB8B0]' },
+  post: { label: 'خاطرة مجتمع', color: 'text-[#6A4A38] dark:text-[#D1A48A]' },
+  user: { label: 'عضو جديد', color: 'text-[#3A4D46] dark:text-[#A9B8B2]' },
+};
+
+const formatDateAr = (ms: number): string => {
+  if (!ms) return 'مسجّل بالمنصة';
+  try {
+    return new Date(ms).toLocaleDateString('ar-EG', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+};
+
+export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
+  initialTab = 'overview',
+  standalone = false,
+  onPreviewNotice,
+  onNavigate,
+}) => {
   const { user, profile, isOwner } = useAuth();
-  const [subTab, setSubTab] = useState<
-    'announcements' | 'videos' | 'books' | 'posts' | 'users' | 'domains'
-  >('announcements');
+  const [subTab, setSubTab] = useState<AdminTab>(initialTab);
+
+  useEffect(() => {
+    setSubTab(initialTab);
+  }, [initialTab]);
 
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
-  const [videos, setVideos] = useState<VideoLessonItem[]>([]);
-  const [books, setBooks] = useState<BookResourceItem[]>([]);
+  const [videos, setVideos] = useState<DynamicVideoRow[]>([]);
+  const [books, setBooks] = useState<DynamicBookRow[]>([]);
   const [posts, setPosts] = useState<CommunityPostRecord[]>([]);
   const [usersList, setUsersList] = useState<RegisteredUserSummary[]>([]);
+  const [userSearch, setUserSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [copiedDomain, setCopiedDomain] = useState<string | null>(null);
@@ -108,11 +165,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
     setErrorMsg(null);
     try {
       const [annSnap, vidSnap, bookSnap, postSnap, userSnap] = await Promise.all([
-        getDocs(query(collection(db, 'announcements'), limit(50))),
-        getDocs(query(collection(db, 'videos'), limit(50))),
-        getDocs(query(collection(db, 'books'), limit(50))),
-        getDocs(query(collection(db, 'posts'), where('visibility', '==', 'public'), limit(50))),
-        getDocs(query(collection(db, 'users'), limit(100))),
+        getDocs(query(collection(db, 'announcements'), limit(60))),
+        getDocs(query(collection(db, 'videos'), limit(60))),
+        getDocs(query(collection(db, 'books'), limit(60))),
+        getDocs(query(collection(db, 'posts'), where('visibility', '==', 'public'), limit(60))),
+        getDocs(query(collection(db, 'users'), limit(150))),
       ]);
 
       setAnnouncements(
@@ -137,35 +194,43 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
       );
 
       setVideos(
-        vidSnap.docs.map((s) => {
-          const d = s.data();
-          return {
-            id: s.id,
-            title: String(d.title || ''),
-            instructor: String(d.instructor || ''),
-            category: (d.category as VideoLessonItem['category']) || 'general',
-            youtubeId: String(d.youtubeId || ''),
-            durationLabel: String(d.durationLabel || 'درس مرئي'),
-            description: String(d.description || ''),
-            isDynamic: true,
-          };
-        })
+        vidSnap.docs
+          .map((s) => {
+            const d = s.data();
+            const ts = d.createdAt as { toMillis?: () => number } | undefined;
+            return {
+              id: s.id,
+              title: String(d.title || ''),
+              instructor: String(d.instructor || ''),
+              category: (d.category as VideoLessonItem['category']) || 'general',
+              youtubeId: String(d.youtubeId || ''),
+              durationLabel: String(d.durationLabel || 'درس مرئي'),
+              description: String(d.description || ''),
+              isDynamic: true,
+              createdAtMs: ts?.toMillis ? ts.toMillis() : 0,
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs)
       );
 
       setBooks(
-        bookSnap.docs.map((s) => {
-          const d = s.data();
-          return {
-            id: s.id,
-            title: String(d.title || ''),
-            author: String(d.author || ''),
-            category: (d.category as BookResourceItem['category']) || 'tafsir',
-            pagesLabel: String(d.pagesLabel || ''),
-            summary: String(d.summary || ''),
-            externalUrl: String(d.externalUrl || ''),
-            isDynamic: true,
-          };
-        })
+        bookSnap.docs
+          .map((s) => {
+            const d = s.data();
+            const ts = d.createdAt as { toMillis?: () => number } | undefined;
+            return {
+              id: s.id,
+              title: String(d.title || ''),
+              author: String(d.author || ''),
+              category: (d.category as BookResourceItem['category']) || 'tafsir',
+              pagesLabel: String(d.pagesLabel || ''),
+              summary: String(d.summary || ''),
+              externalUrl: String(d.externalUrl || ''),
+              isDynamic: true,
+              createdAtMs: ts?.toMillis ? ts.toMillis() : 0,
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs)
       );
 
       setPosts(
@@ -189,16 +254,22 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
       );
 
       setUsersList(
-        userSnap.docs.map((s) => {
-          const d = s.data();
-          return {
-            uid: s.id,
-            displayName: String(d.displayName || 'مستخدم مشكاة'),
-            email: String(d.email || ''),
-            khatmaCount: Array.isArray(d.khatmaCompletedJuz) ? d.khatmaCompletedJuz.length : 0,
-            lastSurahNumber: Number(d.lastSurahNumber || 1),
-          };
-        })
+        userSnap.docs
+          .map((s) => {
+            const d = s.data();
+            const ts = d.createdAt as { toMillis?: () => number } | undefined;
+            return {
+              uid: s.id,
+              displayName: String(d.displayName || 'مستخدم مشكاة'),
+              email: String(d.email || ''),
+              khatmaCount: Array.isArray(d.khatmaCompletedJuz) ? d.khatmaCompletedJuz.length : 0,
+              lastSurahNumber: Number(d.lastSurahNumber || 1),
+              fontSize: Number(d.fontSize || 28),
+              preferredReciterId: String(d.preferredReciterId || 'afs'),
+              createdAtMs: ts?.toMillis ? ts.toMillis() : 0,
+            };
+          })
+          .sort((a, b) => b.createdAtMs - a.createdAtMs || b.khatmaCount - a.khatmaCount)
       );
     } catch (err) {
       console.error('Owner dashboard load error:', err);
@@ -211,6 +282,90 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
   useEffect(() => {
     void loadDashboardData();
   }, [loadDashboardData]);
+
+  const avgKhatma = useMemo(() => {
+    if (usersList.length === 0) return 0;
+    const sum = usersList.reduce((acc, u) => acc + u.khatmaCount, 0);
+    return Number((sum / usersList.length).toFixed(1));
+  }, [usersList]);
+
+  const khatmaDistribution = useMemo(() => {
+    const buckets = [
+      { label: '0–5 أجزاء', count: 0 },
+      { label: '6–15 جزء', count: 0 },
+      { label: '16–25 جزء', count: 0 },
+      { label: '26–30 جزء', count: 0 },
+    ];
+    usersList.forEach((u) => {
+      if (u.khatmaCount <= 5) buckets[0].count += 1;
+      else if (u.khatmaCount <= 15) buckets[1].count += 1;
+      else if (u.khatmaCount <= 25) buckets[2].count += 1;
+      else buckets[3].count += 1;
+    });
+    const total = Math.max(1, usersList.length);
+    return buckets.map((b) => ({
+      ...b,
+      pct: Math.round((b.count / total) * 100),
+    }));
+  }, [usersList]);
+
+  const recentActivity = useMemo<ActivityEntry[]>(() => {
+    const entries: ActivityEntry[] = [];
+    announcements.forEach((a) =>
+      entries.push({
+        id: `a-${a.id}`,
+        kind: 'announcement',
+        title: a.title,
+        detail: `${TYPE_LABELS[a.type]} · ${a.authorName}`,
+        timestampMs: a.createdAtMs,
+      })
+    );
+    videos.forEach((v) =>
+      entries.push({
+        id: `v-${v.id}`,
+        kind: 'video',
+        title: v.title,
+        detail: v.instructor,
+        timestampMs: v.createdAtMs,
+      })
+    );
+    books.forEach((b) =>
+      entries.push({
+        id: `b-${b.id}`,
+        kind: 'book',
+        title: b.title,
+        detail: b.author,
+        timestampMs: b.createdAtMs,
+      })
+    );
+    posts.forEach((p) =>
+      entries.push({
+        id: `p-${p.id}`,
+        kind: 'post',
+        title: p.title,
+        detail: p.authorName,
+        timestampMs: p.createdAtMs,
+      })
+    );
+    usersList.forEach((u) =>
+      entries.push({
+        id: `u-${u.uid}`,
+        kind: 'user',
+        title: u.displayName,
+        detail: `أتم ${u.khatmaCount} من 30 جزء`,
+        timestampMs: u.createdAtMs,
+      })
+    );
+    return entries.sort((a, b) => b.timestampMs - a.timestampMs).slice(0, 12);
+  }, [announcements, videos, books, posts, usersList]);
+
+  const filteredUsers = useMemo(() => {
+    const q = userSearch.trim().toLowerCase();
+    if (!q) return usersList;
+    return usersList.filter(
+      (u) => u.displayName.toLowerCase().includes(q) || u.email.toLowerCase().includes(q)
+    );
+  }, [usersList, userSearch]);
 
   if (!isOwner || !user) return null;
 
@@ -367,7 +522,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
     }
   };
 
-  const handleDeleteDoc = async (col: 'announcements' | 'videos' | 'books' | 'posts', id: string) => {
+  const handleDeleteDoc = async (
+    col: 'announcements' | 'videos' | 'books' | 'posts',
+    id: string
+  ) => {
     try {
       await deleteDoc(doc(db, col, id));
       if (col === 'announcements') {
@@ -390,56 +548,84 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
   const copyDomain = (domain: string) => {
     navigator.clipboard?.writeText(domain).catch(() => {});
     setCopiedDomain(domain);
-    setTimeout(() => setCopiedDomain(null), 1600);
+    window.setTimeout(() => setCopiedDomain(null), 1600);
   };
 
   const previewYtId = extractYouTubeId(vidUrl);
+  const totalContentCount =
+    CURATED_VIDEOS.length + videos.length + CURATED_BOOKS.length + books.length + announcements.length;
+
+  const wrapperClass = standalone
+    ? 'space-y-6'
+    : 'space-y-6 rounded-2xl border border-[#C9A45C]/50 bg-[#FEFDF9] dark:bg-[#15201B] p-6 sm:p-8';
+
+  const ActivityIcon = ({ kind }: { kind: ActivityEntry['kind'] }) => {
+    if (kind === 'announcement') return <Megaphone className="w-4 h-4" />;
+    if (kind === 'video') return <Video className="w-4 h-4" />;
+    if (kind === 'book') return <BookOpen className="w-4 h-4" />;
+    if (kind === 'post') return <Bell className="w-4 h-4" />;
+    return <UserPlus className="w-4 h-4" />;
+  };
 
   return (
-    <section className="space-y-6 rounded-2xl border border-[#C9A45C]/50 bg-[#FEFDF9] dark:bg-[#15201B] p-6 sm:p-8">
+    <section className={wrapperClass}>
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-5">
         <div>
           <p className="text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C] inline-flex items-center gap-1.5 mb-1">
             <ShieldCheck className="w-4 h-4" />
-            صلاحيات المالك الموثّق · {user.email}
+            صلاحيات المالك الموثّق · <span dir="ltr">{user.email}</span>
           </p>
-          <h2 className="font-serif-ar text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-            لوحة تحكم المالك
-          </h2>
+          {standalone ? (
+            <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              لوحة التحكم والإحصائيات
+            </h1>
+          ) : (
+            <h2 className="font-serif-ar text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              لوحة تحكم المالك
+            </h2>
+          )}
         </div>
-        <button
-          type="button"
-          onClick={() => void loadDashboardData()}
-          className="px-4 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] self-start"
-        >
-          {loading ? 'جاري التحديث...' : 'تحديث البيانات'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            type="button"
+            onClick={() => void loadDashboardData()}
+            className="px-4 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+          >
+            {loading ? 'جاري التحديث...' : 'تحديث البيانات'}
+          </button>
+        </div>
       </div>
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E5DFD3] dark:bg-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl overflow-hidden">
-        <div className="bg-white dark:bg-[#17211C] p-4">
-          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">الحسابات المسجّلة</div>
+        <div className="bg-white dark:bg-[#17211C] p-5">
+          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">الأعضاء المسجّلون</div>
           <div className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums mt-1">
             {usersList.length}
           </div>
         </div>
-        <div className="bg-white dark:bg-[#17211C] p-4">
-          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">الإشعارات النشطة</div>
-          <div className="text-2xl font-bold text-[#144535] dark:text-[#C9A45C] tabular-nums mt-1">
-            {announcements.filter((a) => a.active).length}
+        <div className="bg-white dark:bg-[#17211C] p-5">
+          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">متوسط تقدم الختمة</div>
+          <div className="text-2xl font-bold text-[#144535] dark:text-[#84C9AF] tabular-nums mt-1">
+            {avgKhatma} / 30 جزء
           </div>
         </div>
-        <div className="bg-white dark:bg-[#17211C] p-4">
-          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">الفيديوهات · الكتب</div>
-          <div className="text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums mt-1">
-            {CURATED_VIDEOS.length + videos.length} · {CURATED_BOOKS.length + books.length}
+        <div className="bg-white dark:bg-[#17211C] p-5">
+          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">المحتوى المنشور</div>
+          <div className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums mt-1">
+            {totalContentCount}
+          </div>
+          <div className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9] mt-0.5 tabular-nums">
+            {CURATED_VIDEOS.length + videos.length} فيديو · {CURATED_BOOKS.length + books.length} كتاب
           </div>
         </div>
-        <div className="bg-white dark:bg-[#17211C] p-4">
-          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">الدروس · الملفات · الوصفات</div>
-          <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums mt-1.5">
-            {LESSONS.length} · {LIBRARY_FILES.length} · {PROPHETIC_DRINKS.length}
+        <div className="bg-white dark:bg-[#17211C] p-5">
+          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">خواطر المجتمع</div>
+          <div className="text-2xl font-bold text-[#8A6A2F] dark:text-[#C9A45C] tabular-nums mt-1">
+            {posts.length}
+          </div>
+          <div className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9] mt-0.5 tabular-nums">
+            {announcements.filter((a) => a.active).length} إشعار نشط
           </div>
         </div>
       </div>
@@ -450,14 +636,15 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
         </p>
       )}
 
-      {/* Owner Tabs */}
+      {/* Control Panel Tabs */}
       <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
         {[
-          { id: 'announcements' as const, label: 'الإشعارات العامة', icon: Megaphone },
+          { id: 'overview' as const, label: 'الإحصائيات والنشاط', icon: BarChart3 },
+          { id: 'users' as const, label: 'الأعضاء', icon: Users },
           { id: 'videos' as const, label: 'الفيديوهات', icon: Video },
           { id: 'books' as const, label: 'الكتب والمصاحف', icon: BookOpen },
+          { id: 'announcements' as const, label: 'الإشعارات العامة', icon: Megaphone },
           { id: 'posts' as const, label: 'إدارة الخواطر', icon: Bell },
-          { id: 'users' as const, label: 'الأعضاء', icon: Users },
           { id: 'domains' as const, label: 'فيرسل والنطاقات', icon: ExternalLink },
         ].map((tab) => (
           <button
@@ -467,7 +654,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
             className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               subTab === tab.id
                 ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
-                : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                : 'text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9]'
             }`}
           >
             <tab.icon className="w-3.5 h-3.5" />
@@ -475,6 +662,200 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
           </button>
         ))}
       </div>
+
+      {/* Tab: Overview Analytics & Activity Feed */}
+      {subTab === 'overview' && (
+        <div className="space-y-6">
+          {/* Quick Actions */}
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setSubTab('videos')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة فيديو جديد
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('books')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#8A6A2F] hover:bg-[#725725] dark:bg-[#C9A45C] dark:text-[#101714] text-white text-xs font-medium"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة كتاب / مصحف
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('announcements')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] text-xs font-medium hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+            >
+              <Megaphone className="w-3.5 h-3.5" />
+              إرسال إشعار عام
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* Khatma Progress Distribution */}
+            <div className="lg:col-span-5 rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#17211C] p-6 space-y-5">
+              <div>
+                <h2 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                  توزيع تقدم الأعضاء في الختمة
+                </h2>
+                <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-0.5">
+                  عدد الأعضاء حسب الأجزاء المنجزة من المصحف الشريف.
+                </p>
+              </div>
+              <div className="space-y-4">
+                {khatmaDistribution.map((bucket) => (
+                  <div key={bucket.label} className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-[#1B1E1C] dark:text-[#F2EFE9]">
+                        {bucket.label}
+                      </span>
+                      <span className="text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+                        {bucket.count} عضو ({bucket.pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2.5 w-full rounded-full bg-[#F3EFE6] dark:bg-[#1C2722] overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-[#144535] dark:bg-[#C9A45C] transition-all duration-300"
+                        style={{ width: `${Math.max(bucket.count > 0 ? 6 : 0, bucket.pct)}%` }}
+                      />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Chronological Activity Feed */}
+            <div className="lg:col-span-7 rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#17211C] overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#E5DFD3] dark:border-[#28362F] flex items-center justify-between">
+                <h2 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
+                  <Activity className="w-5 h-5 text-[#144535] dark:text-[#C9A45C]" />
+                  سجل النشاط الأخير
+                </h2>
+                <span className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+                  آخر {recentActivity.length} حدث
+                </span>
+              </div>
+              {recentActivity.length === 0 ? (
+                <p className="p-6 text-sm text-[#5C615B] dark:text-[#A9B1A9]">
+                  لا يوجد نشاط مسجّل بعد.
+                </p>
+              ) : (
+                <div className="divide-y divide-[#E5DFD3] dark:divide-[#28362F]">
+                  {recentActivity.map((item) => {
+                    const meta = ACTIVITY_META[item.kind];
+                    return (
+                      <div
+                        key={item.id}
+                        className="px-6 py-3.5 flex items-start justify-between gap-4"
+                      >
+                        <div className="flex items-start gap-3 min-w-0">
+                          <span
+                            className={`mt-0.5 shrink-0 ${meta.color}`}
+                            aria-hidden="true"
+                          >
+                            <ActivityIcon kind={item.kind} />
+                          </span>
+                          <div className="min-w-0 space-y-0.5">
+                            <p className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">
+                              {item.title}
+                            </p>
+                            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] truncate">
+                              <span className={meta.color}>{meta.label}</span> · {item.detail}
+                            </p>
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9] whitespace-nowrap shrink-0 tabular-nums">
+                          {formatDateAr(item.timestampMs)}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Tab: Registered Users & Progress */}
+      {subTab === 'users' && (
+        <div className="space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+              عرض {filteredUsers.length} من أصل {usersList.length} عضو مسجّل
+            </p>
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={userSearch}
+                onChange={(e) => setUserSearch(e.target.value)}
+                placeholder="ابحث بالاسم أو البريد..."
+                className="w-full pr-9 pl-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+              />
+            </div>
+          </div>
+
+          <div className="divide-y divide-[#E5DFD3] dark:divide-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] overflow-hidden">
+            {filteredUsers.length === 0 ? (
+              <p className="p-6 text-sm text-[#5C615B] dark:text-[#A9B1A9]">
+                لا توجد حسابات مطابقة للبحث.
+              </p>
+            ) : (
+              filteredUsers.map((u) => {
+                const isAccountOwner = u.email.toLowerCase() === OWNER_EMAIL.toLowerCase();
+                const pct = Math.min(100, Math.round((u.khatmaCount / 30) * 100));
+                return (
+                  <div
+                    key={u.uid}
+                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                          {u.displayName}
+                        </span>
+                        <span
+                          className={`text-[11px] font-medium ${
+                            isAccountOwner
+                              ? 'text-[#8A6A2F] dark:text-[#C9A45C]'
+                              : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                          }`}
+                        >
+                          {isAccountOwner ? '· مالك المنصة' : '· عضو'}
+                        </span>
+                      </div>
+                      <div dir="ltr" className="text-xs text-[#5C615B] dark:text-[#A9B1A9] truncate text-right">
+                        {u.email}
+                      </div>
+                    </div>
+
+                    <div className="sm:w-64 space-y-1.5 shrink-0">
+                      <div className="flex items-center justify-between text-xs tabular-nums">
+                        <span className="text-[#144535] dark:text-[#C9A45C] font-medium">
+                          الختمة: {u.khatmaCount} / 30 جزء
+                        </span>
+                        <span className="text-[#5C615B] dark:text-[#A9B1A9]">
+                          آخر سورة: {u.lastSurahNumber}
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-[#F3EFE6] dark:bg-[#1C2722] overflow-hidden">
+                        <div
+                          className="h-full rounded-full bg-[#144535] dark:bg-[#C9A45C]"
+                          style={{ width: `${pct}%` }}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Tab: Announcements */}
       {subTab === 'announcements' && (
@@ -578,9 +959,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
             onSubmit={(e) => void handleAddVideo(e)}
             className="border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] p-5 space-y-4"
           >
-            <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-              إضافة درس فيديو جديد (YouTube)
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                إضافة درس فيديو جديد (YouTube)
+              </h3>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('videos')}
+                  className="text-xs font-medium text-[#144535] dark:text-[#C9A45C] hover:underline"
+                >
+                  معاينة صفحة الفيديوهات
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
@@ -628,7 +1020,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
                   value={vidDuration}
                   onChange={(e) => setVidDuration(e.target.value)}
                   placeholder="المدة / السلسلة"
-                  className="px-3 py-2.5 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
+                  className="px-3.5 py-2.5 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
                 />
               </div>
             </div>
@@ -641,9 +1033,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
               className="w-full px-3.5 py-2 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
             />
             {previewYtId && (
-              <p className="text-xs text-[#144535] dark:text-[#C9A45C]">
-                تم التعرف على معرّف الفيديو بنجاح: <code dir="ltr">{previewYtId}</code>
-              </p>
+              <div className="flex items-center gap-3 rounded-lg border border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4] dark:bg-[#101714] p-2.5 w-fit">
+                <img
+                  src={`https://img.youtube.com/vi/${previewYtId}/hqdefault.jpg`}
+                  alt="معاينة الفيديو"
+                  className="w-28 aspect-video object-cover rounded"
+                />
+                <div className="text-xs text-[#144535] dark:text-[#C9A45C] space-y-0.5 pl-2">
+                  <div>معاينة الصورة المصغرة جاهزة</div>
+                  <code dir="ltr" className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
+                    {previewYtId}
+                  </code>
+                </div>
+              </div>
             )}
             <button
               type="submit"
@@ -651,23 +1053,38 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium disabled:opacity-60"
             >
               <Plus className="w-4 h-4" />
-              إضافة الفيديو لقسم الدروس
+              {submitting ? 'جاري الإضافة...' : 'إضافة الفيديو لقسم الفيديوهات'}
             </button>
           </form>
 
           <div className="divide-y divide-[#E5DFD3] dark:divide-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] overflow-hidden">
             {videos.length === 0 ? (
               <p className="p-5 text-sm text-[#5C615B] dark:text-[#A9B1A9]">
-                يوجد {CURATED_VIDEOS.length} دروس مرئية مدمجة في المنصة حالياً. أي فيديو تضيفه هنا سيظهر فوراً أعلى القائمة.
+                يوجد {CURATED_VIDEOS.length} دروس مرئية مدمجة في المنصة حالياً. أي فيديو تضيفه هنا سيظهر فوراً أعلى صفحة الفيديوهات.
               </p>
             ) : (
               videos.map((v) => (
                 <div key={v.id} className="p-4 flex items-center justify-between gap-3">
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">{v.title}</div>
-                    <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">{v.instructor} · {v.youtubeId}</div>
+                  <div className="flex items-center gap-3 min-w-0">
+                    <img
+                      src={`https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg`}
+                      alt={v.title}
+                      className="w-20 aspect-video rounded object-cover shrink-0 bg-[#1C2722]"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">
+                        {v.title}
+                      </div>
+                      <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+                        {v.instructor} · <code dir="ltr">{v.youtubeId}</code>
+                      </div>
+                    </div>
                   </div>
-                  <button type="button" onClick={() => void handleDeleteDoc('videos', v.id)} className="inline-flex items-center gap-1 text-xs text-red-700 dark:text-red-300 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteDoc('videos', v.id)}
+                    className="inline-flex items-center gap-1 text-xs text-red-700 dark:text-red-300 shrink-0"
+                  >
                     <Trash2 className="w-3.5 h-3.5" />
                     حذف
                   </button>
@@ -685,9 +1102,20 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
             onSubmit={(e) => void handleAddBook(e)}
             className="border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] p-5 space-y-4"
           >
-            <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-              إضافة كتاب أو مصحف جديد للمكتبة
-            </h3>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                إضافة كتاب أو مصحف جديد للمكتبة
+              </h3>
+              {onNavigate && (
+                <button
+                  type="button"
+                  onClick={() => onNavigate('library')}
+                  className="text-xs font-medium text-[#144535] dark:text-[#C9A45C] hover:underline"
+                >
+                  معاينة المكتبة
+                </button>
+              )}
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
                 type="text"
@@ -750,7 +1178,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
               className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium disabled:opacity-60"
             >
               <Plus className="w-4 h-4" />
-              إضافة الكتاب للمكتبة
+              {submitting ? 'جاري الإضافة...' : 'إضافة الكتاب للمكتبة'}
             </button>
           </form>
 
@@ -763,10 +1191,18 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
               books.map((b) => (
                 <div key={b.id} className="p-4 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">{b.title}</div>
-                    <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">{b.author}</div>
+                    <div className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">
+                      {b.title}
+                    </div>
+                    <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+                      {b.author} · {b.pagesLabel}
+                    </div>
                   </div>
-                  <button type="button" onClick={() => void handleDeleteDoc('books', b.id)} className="inline-flex items-center gap-1 text-xs text-red-700 dark:text-red-300 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => void handleDeleteDoc('books', b.id)}
+                    className="inline-flex items-center gap-1 text-xs text-red-700 dark:text-red-300 shrink-0"
+                  >
                     <Trash2 className="w-3.5 h-3.5" />
                     حذف
                   </button>
@@ -806,27 +1242,6 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
         </div>
       )}
 
-      {/* Tab: Registered Users */}
-      {subTab === 'users' && (
-        <div className="divide-y divide-[#E5DFD3] dark:divide-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] overflow-hidden">
-          {usersList.length === 0 ? (
-            <p className="p-5 text-sm text-[#5C615B] dark:text-[#A9B1A9]">لا توجد حسابات مسجّلة بعد.</p>
-          ) : (
-            usersList.map((u) => (
-              <div key={u.uid} className="p-4 flex flex-wrap items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9]">{u.displayName}</div>
-                  <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] truncate">{u.email}</div>
-                </div>
-                <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] tabular-nums">
-                  الختمة: {u.khatmaCount} / 30 · آخر سورة: {u.lastSurahNumber}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      )}
-
       {/* Tab: Vercel Domains */}
       {subTab === 'domains' && (
         <div className="border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] p-5 space-y-4">
@@ -836,7 +1251,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({ onPreviewNotice 
             </h3>
             <p className="text-xs leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
               أضف النطاقات التالية داخل <strong>Authentication → Settings → Authorized domains</strong> بدون{' '}
-              <code>https://</code> وبدون شرطة مائلة في النهاية:
+              <code dir="ltr">https://</code> وبدون شرطة مائلة في النهاية:
             </p>
           </div>
           <div className="space-y-2">

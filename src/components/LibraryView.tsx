@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { BookOpen, Download, ExternalLink, Eye, Plus, Trash2, X } from 'lucide-react';
+import { BookOpen, Download, ExternalLink, Eye, Plus, Search, Trash2, X } from 'lucide-react';
 import { LIBRARY_FILES } from '../data/content';
 import { BOOK_CATEGORIES, CURATED_BOOKS } from '../data/mediaCatalog';
 import { downloadLibraryFile, downloadStudyNote } from '../lib/downloadHelper';
 import { db } from '../lib/firebase';
-import { BookResourceItem, LibraryFileItem, StudyNoteRecord } from '../types/app';
+import { AdminTab, BookResourceItem, LibraryFileItem, StudyNoteRecord } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
+
+interface LibraryViewProps {
+  onOpenAdmin?: (tab: AdminTab) => void;
+}
 
 const FILE_CATEGORIES = ['الكل', 'تجويد', 'أذكار', 'ختمات', 'تفسير', 'صحة'] as const;
 
@@ -18,12 +22,50 @@ const NOTE_CATEGORY_LABELS: Record<StudyNoteRecord['category'], string> = {
   health: 'صحة وعافية',
 };
 
-export const LibraryView: React.FC = () => {
-  const { user, notes, saveStudyNote, deleteStudyNote } = useAuth();
+const BOOK_COVER_STYLES: Record<
+  BookResourceItem['category'],
+  { spine: string; surface: string; label: string }
+> = {
+  mushaf: {
+    spine: 'bg-[#144535] dark:bg-[#2E7D63]',
+    surface: 'from-[#144535]/[0.07] to-transparent dark:from-[#2E7D63]/20',
+    label: 'مصحف شريف',
+  },
+  tafsir: {
+    spine: 'bg-[#8A6A2F] dark:bg-[#C9A45C]',
+    surface: 'from-[#C9A45C]/[0.12] to-transparent dark:from-[#C9A45C]/15',
+    label: 'تفسير',
+  },
+  hadith: {
+    spine: 'bg-[#3A4D46] dark:bg-[#5E7C70]',
+    surface: 'from-[#3A4D46]/[0.08] to-transparent dark:from-[#5E7C70]/15',
+    label: 'حديث وسنة',
+  },
+  adhkar: {
+    spine: 'bg-[#265D56] dark:bg-[#4B8F86]',
+    surface: 'from-[#265D56]/[0.08] to-transparent dark:from-[#4B8F86]/15',
+    label: 'أذكار ودعاء',
+  },
+  seerah: {
+    spine: 'bg-[#6A4A38] dark:bg-[#9C735B]',
+    surface: 'from-[#6A4A38]/[0.09] to-transparent dark:from-[#9C735B]/15',
+    label: 'سيرة وتاريخ',
+  },
+  tajweed: {
+    spine: 'bg-[#4D6344] dark:bg-[#7A986E]',
+    surface: 'from-[#4D6344]/[0.09] to-transparent dark:from-[#7A986E]/15',
+    label: 'تجويد وقراءات',
+  },
+};
+
+export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenAdmin }) => {
+  const { user, isOwner, notes, saveStudyNote, deleteStudyNote } = useAuth();
   const [category, setCategory] = useState<(typeof FILE_CATEGORIES)[number]>('الكل');
   const [bookCategory, setBookCategory] = useState<'all' | BookResourceItem['category']>('all');
+  const [bookSearch, setBookSearch] = useState('');
   const [dynamicBooks, setDynamicBooks] = useState<BookResourceItem[]>([]);
   const [previewItem, setPreviewItem] = useState<LibraryFileItem | null>(null);
+  const [previewBook, setPreviewBook] = useState<BookResourceItem | null>(null);
 
   const [showNoteForm, setShowNoteForm] = useState(false);
   const [noteTitle, setNoteTitle] = useState('');
@@ -37,7 +79,7 @@ export const LibraryView: React.FC = () => {
     const loadBooks = async () => {
       try {
         const snap = await getDocs(
-          query(collection(db, 'books'), where('visibility', '==', 'public'), limit(40))
+          query(collection(db, 'books'), where('visibility', '==', 'public'), limit(60))
         );
         if (!mounted) return;
         const rows = snap.docs
@@ -75,9 +117,18 @@ export const LibraryView: React.FC = () => {
   const allBooks = useMemo(() => [...dynamicBooks, ...CURATED_BOOKS], [dynamicBooks]);
 
   const filteredBooks = useMemo(() => {
-    if (bookCategory === 'all') return allBooks;
-    return allBooks.filter((b) => b.category === bookCategory);
-  }, [allBooks, bookCategory]);
+    const q = bookSearch.trim().toLowerCase();
+    return allBooks.filter((b) => {
+      const catMatch = bookCategory === 'all' || b.category === bookCategory;
+      if (!catMatch) return false;
+      if (!q) return true;
+      return (
+        b.title.toLowerCase().includes(q) ||
+        b.author.toLowerCase().includes(q) ||
+        b.summary.toLowerCase().includes(q)
+      );
+    });
+  }, [allBooks, bookCategory, bookSearch]);
 
   const filteredFiles = useMemo(() => {
     if (category === 'الكل') return LIBRARY_FILES;
@@ -106,27 +157,57 @@ export const LibraryView: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28 space-y-14">
-      <div className="border-b border-[#E5DFD3] dark:border-[#28362F] pb-6">
-        <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
-          مصاحف معتمدة · أمهات الكتب · ملفات للطباعة · ملاحظاتك الشخصية
-        </p>
-        <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-          المكتبة والكتب والمصاحف
-        </h1>
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-6">
+        <div>
+          <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
+            مصاحف معتمدة · أمهات الكتب · ملفات للطباعة · ملاحظاتك الشخصية
+          </p>
+          <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+            المكتبة والكتب والمصاحف
+          </h1>
+          <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1 tabular-nums">
+            {allBooks.length} كتاب ومصحف معتمد · {LIBRARY_FILES.length} ملف للتحميل والطباعة
+          </p>
+        </div>
+
+        {isOwner && onOpenAdmin && (
+          <button
+            type="button"
+            onClick={() => onOpenAdmin('books')}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-xs font-medium self-start transition-colors shrink-0"
+          >
+            <Plus className="w-4 h-4" />
+            إضافة كتاب / مصحف
+          </button>
+        )}
       </div>
 
-      {/* Books & Mushafs Catalog */}
+      {/* Books & Mushafs Archival Shelf */}
       <section className="space-y-6">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-          <div>
-            <h2 className="font-serif-ar text-2xl sm:text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
-              <BookOpen className="w-6 h-6 text-[#144535] dark:text-[#C9A45C]" />
-              المصاحف وأمهات الكتب الإسلامية
-            </h2>
-            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
-              طبعات موثقة من مجمع الملك فهد والمكتبة الشاملة ومصادر السنة المعتمدة.
-            </p>
+        <div className="space-y-4">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <h2 className="font-serif-ar text-2xl sm:text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
+                <BookOpen className="w-6 h-6 text-[#144535] dark:text-[#C9A45C]" />
+                المصاحف وأمهات الكتب الإسلامية
+              </h2>
+              <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
+                طبعات موثقة من مجمع الملك فهد والمكتبة الشاملة ومصادر السنة المعتمدة.
+              </p>
+            </div>
+
+            <div className="relative w-full md:w-72">
+              <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={bookSearch}
+                onChange={(e) => setBookSearch(e.target.value)}
+                placeholder="ابحث باسم الكتاب أو المؤلف..."
+                className="w-full pr-9 pl-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/40"
+              />
+            </div>
           </div>
+
           <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
             {BOOK_CATEGORIES.map((cat) => (
               <button
@@ -145,38 +226,71 @@ export const LibraryView: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {filteredBooks.map((book) => (
-            <article
-              key={book.id}
-              className="flex flex-col border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-[#FEFDF9] dark:bg-[#17211C] p-6"
-            >
-              <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-2">
-                {BOOK_CATEGORIES.find((c) => c.id === book.category)?.label || book.category} · {book.pagesLabel}
-              </p>
-              <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-1 leading-snug">
-                {book.title}
-              </h3>
-              <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-3">{book.author}</p>
-              <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] flex-1 mb-5">
-                {book.summary}
-              </p>
-              <div className="flex items-center gap-3 pt-4 border-t border-[#E5DFD3] dark:border-[#28362F]">
-                {book.externalUrl && (
-                  <a
-                    href={book.externalUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    تصفّح المصدر الرسمي
-                  </a>
-                )}
-              </div>
-            </article>
-          ))}
-        </div>
+        {filteredBooks.length === 0 ? (
+          <div className="border border-dashed border-[#D8D0C1] dark:border-[#2F4038] rounded-xl p-10 text-center text-sm text-[#5C615B] dark:text-[#A9B1A9]">
+            لا توجد كتب مطابقة للبحث الحالي.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredBooks.map((book) => {
+              const cover = BOOK_COVER_STYLES[book.category] || BOOK_COVER_STYLES.tafsir;
+              return (
+                <article
+                  key={book.id}
+                  className="group relative flex rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FEFDF9] dark:bg-[#17211C] overflow-hidden transition-shadow hover:shadow-md"
+                >
+                  {/* Hardcover archival spine */}
+                  <div
+                    aria-hidden="true"
+                    className={`w-3 shrink-0 ${cover.spine}`}
+                  />
+
+                  <div className={`flex-1 flex flex-col p-6 bg-gradient-to-b ${cover.surface}`}>
+                    <div className="flex items-center justify-between gap-2 text-[11px] text-[#8A6A2F] dark:text-[#C9A45C] mb-3">
+                      <span>{cover.label}</span>
+                      <span className="tabular-nums text-[#5C615B] dark:text-[#A9B1A9]">
+                        {book.pagesLabel}
+                      </span>
+                    </div>
+
+                    <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug mb-1.5">
+                      {book.title}
+                    </h3>
+                    <p className="text-xs font-medium text-[#144535] dark:text-[#98C9B7] mb-3">
+                      {book.author}
+                      {book.isDynamic ? ' · مضاف من الإدارة' : ''}
+                    </p>
+                    <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] line-clamp-3 flex-1 mb-5">
+                      {book.summary}
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2 pt-4 border-t border-[#E5DFD3] dark:border-[#28362F]">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewBook(book)}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] text-xs font-medium transition-colors"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        النبذة
+                      </button>
+                      {book.externalUrl && (
+                        <a
+                          href={book.externalUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium transition-colors"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          المصدر الرسمي
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* Curated Downloadable Library */}
@@ -393,7 +507,69 @@ export const LibraryView: React.FC = () => {
         )}
       </section>
 
-      {/* Preview Modal */}
+      {/* Book Quick Preview Modal */}
+      {previewBook && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+        >
+          <div className="max-w-xl w-full rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] border border-[#E5DFD3] dark:border-[#28362F] overflow-hidden">
+            <div className={`h-2 w-full ${(BOOK_COVER_STYLES[previewBook.category] || BOOK_COVER_STYLES.tafsir).spine}`} />
+            <div className="p-6 sm:p-8 space-y-5">
+              <div className="flex items-start justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C]">
+                    {(BOOK_COVER_STYLES[previewBook.category] || BOOK_COVER_STYLES.tafsir).label} ·{' '}
+                    {previewBook.pagesLabel}
+                  </p>
+                  <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                    {previewBook.title}
+                  </h2>
+                  <p className="text-xs font-medium text-[#144535] dark:text-[#98C9B7]">
+                    {previewBook.author}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewBook(null)}
+                  aria-label="إغلاق النبذة"
+                  className="p-2 rounded-lg text-[#5C615B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <p className="text-sm leading-[1.95] text-[#2B302D] dark:text-[#DFE5DF]">
+                {previewBook.summary}
+              </p>
+
+              <div className="flex items-center justify-end gap-3 pt-4 border-t border-[#E5DFD3] dark:border-[#28362F]">
+                <button
+                  type="button"
+                  onClick={() => setPreviewBook(null)}
+                  className="px-4 py-2 rounded-lg text-xs text-[#5C615B] dark:text-[#A9B1A9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+                >
+                  إغلاق
+                </button>
+                {previewBook.externalUrl && (
+                  <a
+                    href={previewBook.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#144535] text-white text-xs font-medium"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    تصفّح المصدر الرسمي
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Printable File Preview Modal */}
       {previewItem && (
         <div
           role="dialog"

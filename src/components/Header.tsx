@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Menu, Moon, Sun, User, X } from 'lucide-react';
+import { Menu, Moon, ShieldCheck, Sun, User, X } from 'lucide-react';
 import { ActiveTab } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -15,7 +15,8 @@ const PRIMARY_NAV: { id: ActiveTab; label: string }[] = [
   { id: 'mushaf', label: 'المصحف' },
   { id: 'recitations', label: 'التلاوات' },
   { id: 'lessons', label: 'الدروس' },
-  { id: 'wellness', label: 'زاد الصحة' },
+  { id: 'videos', label: 'الفيديوهات' },
+  { id: 'library', label: 'المكتبة' },
   { id: 'tasbeeh', label: 'السبحة' },
 ];
 
@@ -24,7 +25,8 @@ const ALL_MOBILE_NAV: { id: ActiveTab; label: string }[] = [
   { id: 'mushaf', label: 'المصحف الشريف' },
   { id: 'recitations', label: 'التلاوات الصوتية' },
   { id: 'lessons', label: 'الدروس والشروحات' },
-  { id: 'library', label: 'المكتبة والملفات' },
+  { id: 'videos', label: 'الفيديوهات والمرئيات' },
+  { id: 'library', label: 'المكتبة والكتب والمصاحف' },
   { id: 'wellness', label: 'الصحة والمشروبات النبوية' },
   { id: 'tasbeeh', label: 'السبحة وحصن المسلم' },
   { id: 'prayers', label: 'مواقيت الصلاة والقبلة' },
@@ -38,7 +40,7 @@ export const Header: React.FC<HeaderProps> = ({
   darkMode,
   onToggleDarkMode,
 }) => {
-  const { user, signingIn, signInWithGoogle } = useAuth();
+  const { user, isOwner, signingIn, signInWithGoogle } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const handleNav = (tab: ActiveTab) => {
@@ -49,7 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4]/95 dark:bg-[#101714]/95 backdrop-blur-sm">
-      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-6">
         {/* Zone 1: Single wordmark */}
         <button
           type="button"
@@ -59,10 +61,10 @@ export const Header: React.FC<HeaderProps> = ({
           مشكاة
         </button>
 
-        {/* Zone 2: 5 concise single-line links */}
+        {/* Zone 2: 6 concise single-line links */}
         <nav
           aria-label="التنقل الرئيسي"
-          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#5C615B] dark:text-[#A9B1A9]"
+          className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5C615B] dark:text-[#A9B1A9]"
         >
           {PRIMARY_NAV.map((item) => {
             const isActive = activeTab === item.id;
@@ -89,16 +91,33 @@ export const Header: React.FC<HeaderProps> = ({
           })}
         </nav>
 
-        {/* Zone 3: 1 primary action (Account / Sign-in) + mobile menu toggle */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Theme, Owner Control Panel icon, Account / Sign-in, Mobile toggle */}
+        <div className="flex items-center gap-2.5 shrink-0">
           <button
             type="button"
             onClick={onToggleDarkMode}
             aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+            title={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
             className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors shrink-0"
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
           </button>
+
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              aria-label="لوحة التحكم"
+              title="لوحة التحكم"
+              className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border transition-colors shrink-0 ${
+                activeTab === 'admin'
+                  ? 'bg-[#8A6A2F] border-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
+                  : 'border-[#C9A45C]/60 text-[#8A6A2F] dark:text-[#C9A45C] hover:bg-[#C9A45C]/15'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+            </button>
+          )}
 
           {user ? (
             <button
@@ -151,6 +170,22 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             );
           })}
+
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              className={`w-full text-right px-3 py-2.5 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors ${
+                activeTab === 'admin'
+                  ? 'bg-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:text-[#101714]'
+                  : 'text-[#8A6A2F] dark:text-[#C9A45C] bg-[#C9A45C]/10'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              لوحة التحكم والإحصائيات
+            </button>
+          )}
+
           <div className="pt-3 mt-2 border-t border-[#E5DFD3] dark:border-[#28362F] flex items-center justify-between gap-3">
             <button
               type="button"

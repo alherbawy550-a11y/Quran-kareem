@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, X } from 'lucide-react';
-import { ActiveTab } from './types/app';
+import { ActiveTab, AdminTab } from './types/app';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
 import { AudioProvider } from './contexts/AudioContext';
@@ -9,12 +9,14 @@ import { HomeView } from './components/HomeView';
 import { MushafView } from './components/MushafView';
 import { RecitationsView } from './components/RecitationsView';
 import { LessonsView } from './components/LessonsView';
+import { VideosView } from './components/VideosView';
 import { LibraryView } from './components/LibraryView';
 import { WellnessView } from './components/WellnessView';
 import { TasbeehView } from './components/TasbeehView';
 import { PrayerTimesView } from './components/PrayerTimesView';
 import { CommunityView } from './components/CommunityView';
 import { AccountView } from './components/AccountView';
+import { AdminView } from './components/AdminView';
 import { PersistentAudioBar } from './components/PersistentAudioBar';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GlobalAnnouncementsBanner } from './components/GlobalAnnouncementsBanner';
@@ -32,6 +34,7 @@ import { Footer } from './components/Footer';
 
 function AppShell() {
   const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const [adminTab, setAdminTab] = useState<AdminTab>('overview');
   const [mushafSurahNumber, setMushafSurahNumber] = useState(1);
   const [mushafAyahNumber, setMushafAyahNumber] = useState<number | null>(null);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
@@ -178,6 +181,12 @@ function AppShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenAdmin = (tab: AdminTab = 'overview') => {
+    setAdminTab(tab);
+    setActiveTab('admin');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div dir="rtl" className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#1B1E1C] dark:bg-[#101714] dark:text-[#F2EFE9] transition-colors">
       <Header
@@ -203,13 +212,25 @@ function AppShell() {
           <RecitationsView onOpenSurah={handleOpenSurah} />
         )}
         {activeTab === 'lessons' && <LessonsView />}
-        {activeTab === 'library' && <LibraryView />}
+        {activeTab === 'videos' && <VideosView onOpenAdmin={handleOpenAdmin} />}
+        {activeTab === 'library' && <LibraryView onOpenAdmin={handleOpenAdmin} />}
         {activeTab === 'wellness' && <WellnessView />}
         {activeTab === 'tasbeeh' && <TasbeehView />}
         {activeTab === 'prayers' && <PrayerTimesView />}
         {activeTab === 'community' && <CommunityView />}
         {activeTab === 'account' && (
-          <AccountView onOpenSurah={handleOpenSurah} onTestReminder={triggerReminder} />
+          <AccountView
+            onOpenSurah={handleOpenSurah}
+            onTestReminder={triggerReminder}
+            onOpenAdmin={handleOpenAdmin}
+          />
+        )}
+        {activeTab === 'admin' && (
+          <AdminView
+            initialTab={adminTab}
+            onPreviewNotice={triggerReminder}
+            onNavigate={setActiveTab}
+          />
         )}
       </main>
 

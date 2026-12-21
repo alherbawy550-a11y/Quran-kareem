@@ -253,14 +253,25 @@ export interface QuizQuestion {
   explanation: string;
 }
 
+export type AdminTab =
+  | 'overview'
+  | 'announcements'
+  | 'videos'
+  | 'books'
+  | 'posts'
+  | 'users'
+  | 'domains';
+
 export type ActiveTab =
   | 'home'
   | 'mushaf'
   | 'recitations'
   | 'lessons'
+  | 'videos'
   | 'library'
   | 'wellness'
   | 'tasbeeh'
   | 'prayers'
   | 'community'
-  | 'account';
+  | 'account'
+  | 'admin';
