@@ -11,8 +11,9 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { CheckCircle2, Copy, Plus, RotateCcw, Volume2, VolumeX } from 'lucide-react';
+import { CheckCircle2, Copy, Plus, RotateCcw, Search, Volume2, VolumeX } from 'lucide-react';
 import { ADHKAR_ITEMS, TASBEEH_PRESETS } from '../data/content';
+import { NAMES_OF_ALLAH } from '../data/namesOfAllah';
 import { TasbeehStateRecord } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
@@ -42,7 +43,8 @@ function buildInitialCounters(): TasbeehStateRecord[] {
 
 export const TasbeehView: React.FC = () => {
   const { user } = useAuth();
-  const [viewMode, setViewMode] = useState<'tasbeeh' | 'adhkar'>('tasbeeh');
+  const [viewMode, setViewMode] = useState<'tasbeeh' | 'adhkar' | 'names'>('tasbeeh');
+  const [nameQuery, setNameQuery] = useState('');
   const [adhkarCategory, setAdhkarCategory] = useState<(typeof ADHKAR_CATS)[number]['id']>('morning');
   const [adhkarCounts, setAdhkarCounts] = useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
@@ -307,6 +309,17 @@ export const TasbeehView: React.FC = () => {
             >
               الأذكار اليومية
             </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('names')}
+              className={`px-4 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                viewMode === 'names'
+                  ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
+                  : 'text-[#5C615B] dark:text-[#A9B1A9]'
+              }`}
+            >
+              أسماء الله (99)
+            </button>
           </div>
           {viewMode === 'tasbeeh' && (
             <div className="text-sm text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
@@ -319,7 +332,56 @@ export const TasbeehView: React.FC = () => {
         </div>
       </div>
 
-      {viewMode === 'adhkar' ? (
+      {viewMode === 'names' ? (
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-sm text-[#5C615B] dark:text-[#A9B1A9]">
+              ﴿وَلِلَّهِ الْأَسْمَاءُ الْحُسْنَىٰ فَادْعُوهُ بِهَا﴾ — تصفّح الأسماء ومعانيها الميسرة.
+            </p>
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={nameQuery}
+                onChange={(e) => setNameQuery(e.target.value)}
+                placeholder="ابحث عن اسم أو معنى..."
+                className="w-full pr-9 pl-3 py-2 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {NAMES_OF_ALLAH.filter((item) => {
+              const q = nameQuery.trim();
+              if (!q) return true;
+              const plainName = item.name.replace(/[\u064B-\u065F]/g, '');
+              return (
+                item.name.includes(q) ||
+                plainName.includes(q) ||
+                item.meaning.includes(q) ||
+                String(item.number) === q
+              );
+            }).map((item) => (
+              <article
+                key={item.number}
+                className="border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-[#FEFDF9] dark:bg-[#17211C] p-5 flex flex-col gap-2"
+              >
+                <div className="flex items-baseline justify-between gap-3">
+                  <h2 className="font-quran text-3xl text-[#144535] dark:text-[#C9A45C] leading-relaxed">
+                    {item.name}
+                  </h2>
+                  <span className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] tabular-nums shrink-0">
+                    {item.number}
+                  </span>
+                </div>
+                <p className="text-xs leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
+                  {item.meaning}
+                </p>
+              </article>
+            ))}
+          </div>
+        </div>
+      ) : viewMode === 'adhkar' ? (
         <div className="space-y-6">
           <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
             {ADHKAR_CATS.map((cat) => (

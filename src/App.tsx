@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Bell, X } from 'lucide-react';
 import { ActiveTab } from './types/app';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
@@ -15,6 +16,8 @@ import { PrayerTimesView } from './components/PrayerTimesView';
 import { CommunityView } from './components/CommunityView';
 import { AccountView } from './components/AccountView';
 import { PersistentAudioBar } from './components/PersistentAudioBar';
+import { OfflineIndicator } from './components/OfflineIndicator';
+import { loadReminders } from './components/AccountToolsSection';
 import { Footer } from './components/Footer';
 
 function AppShell() {
@@ -28,6 +31,52 @@ function AppShell() {
       return false;
     }
   });
+
+  const [reminderToast, setReminderToast] = useState<string | null>(null);
+  const firedRef = useRef<Set<string>>(new Set());
+
+  const triggerReminder = useCallback((message: string) => {
+    setReminderToast(message);
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification('تذكير مشكاة', {
+          body: message,
+          icon: './pwa-192x192.png',
+          dir: 'rtl',
+          lang: 'ar',
+        });
+      } catch {
+        // ignore browser notification errors in restricted contexts
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const checkReminders = () => {
+      const now = new Date();
+      const hh = String(now.getHours()).padStart(2, '0');
+      const mm = String(now.getMinutes()).padStart(2, '0');
+      const timeStr = `${hh}:${mm}`;
+      const dayStr = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+      const items = loadReminders();
+      items.forEach((item) => {
+        if (!item.enabled || item.time !== timeStr) return;
+        const key = `${dayStr}:${item.id}:${timeStr}`;
+        if (firedRef.current.has(key)) return;
+        firedRef.current.add(key);
+        triggerReminder(`${item.title} (${item.category})`);
+      });
+    };
+
+    const timer = window.setInterval(checkReminders, 20000);
+    return () => window.clearInterval(timer);
+  }, [triggerReminder]);
+
+  useEffect(() => {
+    if (!reminderToast) return;
+    const timeout = window.setTimeout(() => setReminderToast(null), 9000);
+    return () => window.clearTimeout(timeout);
+  }, [reminderToast]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -78,11 +127,39 @@ function AppShell() {
         {activeTab === 'tasbeeh' && <TasbeehView />}
         {activeTab === 'prayers' && <PrayerTimesView />}
         {activeTab === 'community' && <CommunityView />}
-        {activeTab === 'account' && <AccountView onOpenSurah={handleOpenSurah} />}
+        {activeTab === 'account' && (
+          <AccountView onOpenSurah={handleOpenSurah} onTestReminder={triggerReminder} />
+        )}
       </main>
 
       <Footer onNavigate={setActiveTab} />
       <PersistentAudioBar />
+      <OfflineIndicator />
+
+      {reminderToast && (
+        <div
+          role="alert"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,440px)] flex items-start gap-3 rounded-xl border border-[#C9A45C]/60 bg-[#FEFDF9] dark:bg-[#17211C] shadow-lg p-4 text-right"
+        >
+          <Bell className="w-5 h-5 text-[#144535] dark:text-[#C9A45C] shrink-0 mt-0.5" />
+          <div className="flex-1 min-w-0">
+            <div className="text-xs font-semibold text-[#8A6A2F] dark:text-[#C9A45C]">
+              تذكير من مشكاة
+            </div>
+            <p className="text-sm text-[#1B1E1C] dark:text-[#F2EFE9] leading-relaxed mt-0.5">
+              {reminderToast}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setReminderToast(null)}
+            aria-label="إغلاق التنبيه"
+            className="p-1 rounded-lg text-[#5C615B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

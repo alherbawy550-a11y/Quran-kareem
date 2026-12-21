@@ -1,5 +1,6 @@
 import React from 'react';
 import { ActiveTab } from '../types/app';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface FooterProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -58,13 +59,16 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           </nav>
         </div>
 
-        <div className="mt-8 pt-5 border-t border-[#E5DFD3] dark:border-[#28362F] flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+        <div className="mt-8 pt-5 border-t border-[#E5DFD3] dark:border-[#28362F] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#5C615B] dark:text-[#A9B1A9]">
           <p className="font-semibold text-[#144535] dark:text-[#C9A45C]">
             برعاية وتطوير: محمد رمضان الحرباوي
           </p>
-          <p className="text-[11px]">
-            نصوص المصحف والتفسير الميسر من Al-Quran Cloud · التلاوات عبر MP3Quran · مشكاة 2026
-          </p>
+          <div className="flex flex-wrap items-center gap-3">
+            <PWAInstallButton variant="subtle" />
+            <p className="text-[11px]">
+              نصوص المصحف والتفسير الميسر من Al-Quran Cloud · التلاوات عبر MP3Quran · مشكاة 2026
+            </p>
+          </div>
         </div>
       </div>
     </footer>

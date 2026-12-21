@@ -10,6 +10,7 @@ const COURSES = [
   { id: 'tafsir', title: 'التفسير الميسر' },
   { id: 'tadabbur', title: 'التدبر والعمل' },
   { id: 'ethics', title: 'أخلاق أهل القرآن' },
+  { id: 'stories', title: 'قصص القرآن' },
 ];
 
 export const LessonsView: React.FC = () => {

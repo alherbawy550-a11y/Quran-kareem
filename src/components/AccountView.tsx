@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { BookOpen, LogOut, Trash2 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LESSONS } from '../data/content';
+import { AccountToolsSection } from './AccountToolsSection';
 
 interface AccountViewProps {
   onOpenSurah: (surahNumber: number) => void;
+  onTestReminder: (title: string) => void;
 }
 
-export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah }) => {
+export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah, onTestReminder }) => {
   const {
     user,
     profile,
@@ -28,14 +30,14 @@ export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah }) => {
 
   if (!user) {
     return (
-      <div className="max-w-xl mx-auto px-5 sm:px-8 py-16 pb-28">
-        <div className="border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-white dark:bg-[#17211C] p-8 sm:p-10 text-center space-y-5">
+      <div className="max-w-5xl mx-auto px-5 sm:px-8 py-10 sm:py-14 pb-28 space-y-12">
+        <div className="max-w-xl mx-auto border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-white dark:bg-[#17211C] p-8 sm:p-10 text-center space-y-5">
           <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C]">نظام الحسابات الشخصية</p>
           <h1 className="font-serif-ar text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
             احفظ ختمتك وملاحظاتك عبر أجهزتك
           </h1>
           <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
-            عند تسجيل الدخول بحساب Google، تُحفظ تلقائياً علاماتك المرجعية في المصحف، آخر سورة وصفحة وصلت إليها، جدول الأجزاء المنجزة، الدروس المكتملة، ملاحظاتك الشخصية، وعداد السبحة الإلكترونية.
+            عند تسجيل الدخول بحساب Google، تُحفظ تلقائياً علاماتك المرجعية في المصحف، آخر سورة وصفحة وصلت إليها، جدول الأجزاء المنجزة، الدروس المكتملة، ملاحظاتك الشخصية، وعداد السبحة الإلكترونية. كما يمكنك أدناه استخدام المنبّه والإشعارات وحاسبة صدقة الراتب وتثبيت التطبيق مباشرة.
           </p>
           {authError && (
             <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 rounded-lg px-4 py-2">
@@ -54,6 +56,8 @@ export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah }) => {
             {signingIn ? 'جاري تسجيل الدخول...' : 'المتابعة بحساب Google'}
           </button>
         </div>
+
+        <AccountToolsSection onTestReminder={onTestReminder} />
       </div>
     );
   }
@@ -252,6 +256,8 @@ export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah }) => {
           </div>
         </form>
       </section>
+
+      <AccountToolsSection onTestReminder={onTestReminder} />
     </div>
   );
 };

@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Menu, Moon, Sun, User, X } from 'lucide-react';
 import { ActiveTab } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface HeaderProps {
   activeTab: ActiveTab;
@@ -171,6 +172,9 @@ export const Header: React.FC<HeaderProps> = ({
                 تسجيل الدخول بحساب Google
               </button>
             )}
+          </div>
+          <div className="pt-2">
+            <PWAInstallButton variant="subtle" className="w-full" />
           </div>
         </div>
       )}
