@@ -3,6 +3,7 @@ import { ArrowRight, CheckCircle2, Circle } from 'lucide-react';
 import { COURSE_QUIZZES, LESSONS } from '../data/content';
 import { LessonItem } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
+import { VideoLessonsSection } from './VideoLessonsSection';
 
 const COURSES = [
   { id: 'all', title: 'جميع المسارات' },
@@ -16,6 +17,7 @@ const COURSES = [
 export const LessonsView: React.FC = () => {
   const { completedLessons, toggleLessonComplete } = useAuth();
   const [selectedCourse, setSelectedCourse] = useState('all');
+  const [lessonMode, setLessonMode] = useState<'articles' | 'videos'>('articles');
   const [activeLesson, setActiveLesson] = useState<LessonItem | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
 
@@ -155,17 +157,49 @@ export const LessonsView: React.FC = () => {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-6">
         <div>
           <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
-            التجويد · التفسير · التدبر · الأخلاق
+            التجويد · التفسير · التدبر · السيرة · مرئيات تعليمية
           </p>
           <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-            الدروس والشروحات
+            الدروس والمرئيات
           </h1>
         </div>
-        <div className="text-sm text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
-          التقدم الحالي: <strong className="text-[#144535] dark:text-[#C9A45C]">{completedCount}</strong> من {LESSONS.length} دروس
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="inline-flex items-center p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722]">
+            <button
+              type="button"
+              onClick={() => setLessonMode('articles')}
+              className={`px-4 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                lessonMode === 'articles'
+                  ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
+                  : 'text-[#5C615B] dark:text-[#A9B1A9]'
+              }`}
+            >
+              الدروس المكتوبة
+            </button>
+            <button
+              type="button"
+              onClick={() => setLessonMode('videos')}
+              className={`px-4 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                lessonMode === 'videos'
+                  ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
+                  : 'text-[#5C615B] dark:text-[#A9B1A9]'
+              }`}
+            >
+              فيديوهات ودروس مرئية
+            </button>
+          </div>
+          {lessonMode === 'articles' && (
+            <div className="text-sm text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+              التقدم: <strong className="text-[#144535] dark:text-[#C9A45C]">{completedCount}</strong> / {LESSONS.length}
+            </div>
+          )}
         </div>
       </div>
 
+      {lessonMode === 'videos' ? (
+        <VideoLessonsSection />
+      ) : (
+        <>
       {/* Course Filter Tabs */}
       <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
         {COURSES.map((c) => (
@@ -227,6 +261,8 @@ export const LessonsView: React.FC = () => {
           );
         })}
       </div>
+        </>
+      )}
     </div>
   );
 };

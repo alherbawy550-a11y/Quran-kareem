@@ -1,12 +1,23 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Compass, Loader2, MapPin, Navigation } from 'lucide-react';
+import { Bell, BellRing, Compass, Loader2, MapPin, Navigation, Volume2 } from 'lucide-react';
 import {
   PRAYER_CITIES,
   calculateQiblaBearing,
   fetchPrayerTimesByCity,
   fetchPrayerTimesByCoords,
 } from '../lib/quranApi';
+import {
+  AlertPrayerKey,
+  PRAYER_AR_LABELS,
+  PRAYER_CACHE_STORAGE_KEY,
+  PrayerAlertSettings,
+  loadPrayerAlertSettings,
+  playSoftAdhanChime,
+  savePrayerAlertSettings,
+} from '../lib/prayerAlerts';
 import { PrayerCity, PrayerTimingsData } from '../types/app';
+
+const ALERT_KEYS: AlertPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
 
 const PRAYER_LIST: { key: keyof Pick<PrayerTimingsData, 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha'>; label: string }[] = [
   { key: 'Fajr', label: 'الفجر' },
@@ -42,6 +53,49 @@ export const PrayerTimesView: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [nowTick, setNowTick] = useState(() => new Date());
+  const [alerts, setAlerts] = useState<PrayerAlertSettings>(loadPrayerAlertSettings);
+  const [notifStatus, setNotifStatus] = useState<NotificationPermission | 'unsupported'>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+  const [testToast, setTestToast] = useState<string | null>(null);
+
+  const updateAlerts = (next: PrayerAlertSettings) => {
+    setAlerts(next);
+    savePrayerAlertSettings(next);
+  };
+
+  const requestNotif = async () => {
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifStatus('unsupported');
+      return;
+    }
+    try {
+      const res = await Notification.requestPermission();
+      setNotifStatus(res);
+    } catch {
+      // ignore
+    }
+  };
+
+  const triggerTestAdhan = () => {
+    const msg = 'تجربة تنبيه الصلاة: حان الآن موعد صلاة الفجر حسب توقيت مدينتك';
+    setTestToast(msg);
+    setTimeout(() => setTestToast(null), 5000);
+    if (alerts.chimeEnabled) playSoftAdhanChime();
+    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+      try {
+        new Notification('تنبيه مواقيت الصلاة — مشكاة', {
+          body: msg,
+          icon: './pwa-192x192.png',
+          dir: 'rtl',
+          lang: 'ar',
+        });
+      } catch {
+        // ignore
+      }
+    }
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNowTick(new Date()), 30_000);
@@ -62,6 +116,15 @@ export const PrayerTimesView: React.FC = () => {
         if (!active) return;
         setTimings(data);
         setLoading(false);
+        try {
+          const todayKey = new Date().toISOString().slice(0, 10);
+          localStorage.setItem(
+            PRAYER_CACHE_STORAGE_KEY,
+            JSON.stringify({ dateKey: todayKey, cityName: customLocationLabel || selectedCity.nameAr, timings: data })
+          );
+        } catch {
+          // ignore
+        }
       })
       .catch((err: Error) => {
         if (!active) return;
@@ -259,6 +322,103 @@ export const PrayerTimesView: React.FC = () => {
           <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
             المصدر: واجهة Aladhan وفق طريقة الهيئة المصرية العامة للمساحة (يُرجى مطابقة الدقيقة الدقيقة مع أذان مدينتك عند الاحتياط).
           </p>
+
+          {/* Prayer Alerts Control Panel */}
+          <div className="border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
+                  <Bell className="w-5 h-5 text-[#144535] dark:text-[#C9A45C]" />
+                  تنبيهات الأذان ومواقيت الصلاة
+                </h2>
+                <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
+                  تصلك إشعارات داخل المنصة والمتصفح عند دخول وقت الصلاة أو قبلها بـ 10 دقائق.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {notifStatus === 'default' && (
+                  <button
+                    type="button"
+                    onClick={() => void requestNotif()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
+                  >
+                    <BellRing className="w-3.5 h-3.5" />
+                    تفعيل إشعارات الجهاز
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={triggerTestAdhan}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  تجربة تنبيه الأذان
+                </button>
+              </div>
+            </div>
+
+            {testToast && (
+              <p className="text-xs text-[#144535] dark:text-[#C9A45C] bg-[#144535]/10 dark:bg-[#2E7D63]/20 rounded-lg px-4 py-2">
+                {testToast}
+              </p>
+            )}
+
+            <div className="flex flex-wrap items-center gap-5 text-xs text-[#1B1E1C] dark:text-[#F2EFE9]">
+              <label className="inline-flex items-center gap-2 font-medium">
+                <input
+                  type="checkbox"
+                  checked={alerts.enabled}
+                  onChange={() => updateAlerts({ ...alerts, enabled: !alerts.enabled })}
+                  className="w-4 h-4 accent-[#144535]"
+                />
+                تفعيل تنبيهات الصلاة
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={alerts.preAlert10m}
+                  onChange={() => updateAlerts({ ...alerts, preAlert10m: !alerts.preAlert10m })}
+                  className="w-4 h-4 accent-[#144535]"
+                />
+                تذكير قبل الأذان بـ 10 دقائق
+              </label>
+              <label className="inline-flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={alerts.chimeEnabled}
+                  onChange={() => updateAlerts({ ...alerts, chimeEnabled: !alerts.chimeEnabled })}
+                  className="w-4 h-4 accent-[#144535]"
+                />
+                تشغيل نغمة تنبيه هادئة
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {ALERT_KEYS.map((key) => {
+                const active = alerts.prayers[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      updateAlerts({
+                        ...alerts,
+                        prayers: { ...alerts.prayers, [key]: !active },
+                      })
+                    }
+                    className={`py-2.5 px-3 rounded-lg border text-xs font-medium transition-colors ${
+                      active && alerts.enabled
+                        ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#2E7D63] dark:border-[#2E7D63]'
+                        : 'border-[#D8D0C1] dark:border-[#2F4038] text-[#5C615B] dark:text-[#A9B1A9]'
+                    }`}
+                  >
+                    {PRAYER_AR_LABELS[key]}
+                    {active && alerts.enabled ? ' · مفعّل' : ''}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </section>
 
         {/* Qibla Compass */}

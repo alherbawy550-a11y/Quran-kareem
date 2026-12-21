@@ -53,6 +53,30 @@ export const QURAN_RADIOS: RadioStation[] = [
     description: 'مقاطع قصيرة مؤثرة للسكينة والتدبر.',
     streamUrl: 'https://backup.qurango.net/radio/tarateel',
   },
+  {
+    id: 'radio-dosari',
+    name: 'إذاعة ياسر الدوسري',
+    description: 'تلاوات خاشعة بصوت إمام المسجد الحرام الشيخ ياسر الدوسري.',
+    streamUrl: 'https://backup.qurango.net/radio/yasser_aldosari',
+  },
+  {
+    id: 'radio-maher',
+    name: 'إذاعة ماهر المعيقلي',
+    description: 'بث مباشر متواصل للختمة المرتلة للشيخ ماهر المعيقلي.',
+    streamUrl: 'https://backup.qurango.net/radio/maher',
+  },
+  {
+    id: 'radio-abkr',
+    name: 'إذاعة إدريس أبكر',
+    description: 'تلاوات مؤثرة خاشعة على مدار الساعة للشيخ إدريس أبكر.',
+    streamUrl: 'https://backup.qurango.net/radio/idrees_abkr',
+  },
+  {
+    id: 'radio-qatami',
+    name: 'إذاعة ناصر القطامي',
+    description: 'مقاطع وختمات مرتلة ندية للشيخ ناصر القطامي.',
+    streamUrl: 'https://backup.qurango.net/radio/nasser_alqatami',
+  },
 ];
 
 export const PRAYER_CITIES: PrayerCity[] = [
@@ -192,7 +216,85 @@ export const RECITERS: Reciter[] = [
     serverBase: 'https://server11.mp3quran.net/sds',
     description: 'إمام المسجد الحرام بنبرته الواضحة وأسلوبه المميز.',
   },
+  {
+    id: 'dosari',
+    name: 'ياسر الدوسري',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/yasser-dosari/r1',
+    description: 'تلاوات مؤثرة بخشوع عميق من محراب المسجد الحرام.',
+  },
+  {
+    id: 'abkar',
+    name: 'إدريس أبكر',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'اليمن',
+    serverBase: 'https://cdn.mp3quran.net/audio/idrees-abkar/r1',
+    description: 'صوت ندي خاشع معروف بصفائه وحسن وقوفه على المعاني.',
+  },
+  {
+    id: 'shuraim',
+    name: 'سعود الشريم',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/saud-shuraim/r1',
+    description: 'أسلوب رصين متزن عُرف به في صلوات الحرم المكي لسنوات.',
+  },
+  {
+    id: 'qatami',
+    name: 'ناصر القطامي',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/nasser-qatami/r1',
+    description: 'تلاوة مفعمة بالتدبر والسكينة ونبرة شجية محببة.',
+  },
+  {
+    id: 'ajmi',
+    name: 'أحمد بن علي العجمي',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/ahmad-ajmi/r1',
+    description: 'أداء مميز متدفق يجمع بين القوة والصفاء الصوتي.',
+  },
+  {
+    id: 'jalil',
+    name: 'خالد الجليل',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/khalid-jalil/r1',
+    description: 'تلاوة هادئة تملأ القلب طمأنينة وخشوعاً.',
+  },
+  {
+    id: 'fares',
+    name: 'فارس عباد',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'اليمن',
+    serverBase: 'https://cdn.mp3quran.net/audio/fares-abbad/r1',
+    description: 'أداء عذب منضبط مناسب للاستماع الطويل والورد اليومي.',
+  },
+  {
+    id: 'ayyub',
+    name: 'محمد أيوب',
+    style: 'مرتل · حفص عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-ayyub/r2',
+    description: 'إمام المسجد النبوي الراحل بصوته الوقور الأصيل.',
+  },
 ];
+
+export function extractYouTubeId(input: string): string | null {
+  const raw = input.trim();
+  if (/^[a-zA-Z0-9_-]{11}$/.test(raw)) return raw;
+  const patterns = [
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([a-zA-Z0-9_-]{11})/,
+    /[?&]v=([a-zA-Z0-9_-]{11})/,
+  ];
+  for (const re of patterns) {
+    const m = raw.match(re);
+    if (m?.[1]) return m[1];
+  }
+  return null;
+}
 
 export function getSurahAudioUrl(reciter: Reciter, surahNumber: number): string {
   const padded = String(surahNumber).padStart(3, '0');

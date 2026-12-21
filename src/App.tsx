@@ -19,6 +19,15 @@ import { PersistentAudioBar } from './components/PersistentAudioBar';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { GlobalAnnouncementsBanner } from './components/GlobalAnnouncementsBanner';
 import { loadReminders } from './components/AccountToolsSection';
+import {
+  AlertPrayerKey,
+  PRAYER_AR_LABELS,
+  PRAYER_CACHE_STORAGE_KEY,
+  loadPrayerAlertSettings,
+  playSoftAdhanChime,
+} from './lib/prayerAlerts';
+import { PRAYER_CITIES, fetchPrayerTimesByCity } from './lib/quranApi';
+import { PrayerTimingsData } from './types/app';
 import { Footer } from './components/Footer';
 
 function AppShell() {
@@ -53,12 +62,36 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    const checkReminders = () => {
+    const checkPrayerCache = async () => {
+      try {
+        const todayKey = new Date().toISOString().slice(0, 10);
+        const raw = localStorage.getItem(PRAYER_CACHE_STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw) as { dateKey?: string };
+          if (parsed.dateKey === todayKey) return;
+        }
+        const savedCityId = localStorage.getItem('mishkat_prayer_city');
+        const city = PRAYER_CITIES.find((c) => c.id === savedCityId) || PRAYER_CITIES[0];
+        const data = await fetchPrayerTimesByCity(city);
+        localStorage.setItem(
+          PRAYER_CACHE_STORAGE_KEY,
+          JSON.stringify({ dateKey: todayKey, cityName: city.nameAr, timings: data })
+        );
+      } catch {
+        // Ignore offline errors
+      }
+    };
+    void checkPrayerCache();
+
+    const checkRemindersAndPrayers = () => {
       const now = new Date();
       const hh = String(now.getHours()).padStart(2, '0');
       const mm = String(now.getMinutes()).padStart(2, '0');
       const timeStr = `${hh}:${mm}`;
+      const nowMins = now.getHours() * 60 + now.getMinutes();
       const dayStr = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+
+      // Custom user reminders
       const items = loadReminders();
       items.forEach((item) => {
         if (!item.enabled || item.time !== timeStr) return;
@@ -67,9 +100,54 @@ function AppShell() {
         firedRef.current.add(key);
         triggerReminder(`${item.title} (${item.category})`);
       });
+
+      // Prayer time alerts
+      const alertSettings = loadPrayerAlertSettings();
+      if (alertSettings.enabled) {
+        try {
+          const raw = localStorage.getItem(PRAYER_CACHE_STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw) as {
+              dateKey?: string;
+              cityName?: string;
+              timings?: PrayerTimingsData;
+            };
+            const timings = parsed.timings;
+            if (timings) {
+              (['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as AlertPrayerKey[]).forEach((pKey) => {
+                if (!alertSettings.prayers[pKey]) return;
+                const pTime = timings[pKey];
+                if (!pTime || !pTime.includes(':')) return;
+                const [ph, pm] = pTime.split(':').map(Number);
+                if (!Number.isFinite(ph) || !Number.isFinite(pm)) return;
+                const prayerMins = ph * 60 + pm;
+                const label = PRAYER_AR_LABELS[pKey];
+
+                if (nowMins === prayerMins) {
+                  const key = `${dayStr}:prayer:${pKey}`;
+                  if (!firedRef.current.has(key)) {
+                    firedRef.current.add(key);
+                    if (alertSettings.chimeEnabled) playSoftAdhanChime();
+                    triggerReminder(`حان الآن موعد صلاة ${label} (${pTime}) — ${parsed.cityName || ''}`);
+                  }
+                } else if (alertSettings.preAlert10m && nowMins === prayerMins - 10) {
+                  const key = `${dayStr}:pre10:${pKey}`;
+                  if (!firedRef.current.has(key)) {
+                    firedRef.current.add(key);
+                    if (alertSettings.chimeEnabled) playSoftAdhanChime();
+                    triggerReminder(`باقي 10 دقائق على صلاة ${label} (${pTime}) — استعد للصلاة`);
+                  }
+                }
+              });
+            }
+          }
+        } catch {
+          // ignore cache parse errors
+        }
+      }
     };
 
-    const timer = window.setInterval(checkReminders, 20000);
+    const timer = window.setInterval(checkRemindersAndPrayers, 20000);
     return () => window.clearInterval(timer);
   }, [triggerReminder]);
 

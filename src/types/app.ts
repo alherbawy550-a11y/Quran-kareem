@@ -169,6 +169,28 @@ export interface AnnouncementRecord {
   createdAtMs: number;
 }
 
+export interface VideoLessonItem {
+  id: string;
+  title: string;
+  instructor: string;
+  category: 'tajweed' | 'tafsir' | 'seerah' | 'stories' | 'adhkar' | 'general';
+  youtubeId: string;
+  durationLabel: string;
+  description: string;
+  isDynamic?: boolean;
+}
+
+export interface BookResourceItem {
+  id: string;
+  title: string;
+  author: string;
+  category: 'mushaf' | 'tafsir' | 'hadith' | 'adhkar' | 'seerah' | 'tajweed';
+  pagesLabel: string;
+  summary: string;
+  externalUrl: string;
+  isDynamic?: boolean;
+}
+
 export interface QuranSearchResult {
   number: number;
   numberInSurah: number;

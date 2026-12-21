@@ -1,8 +1,11 @@
-import React, { useMemo, useState } from 'react';
-import { Download, Eye, Plus, Trash2, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import { BookOpen, Download, ExternalLink, Eye, Plus, Trash2, X } from 'lucide-react';
 import { LIBRARY_FILES } from '../data/content';
+import { BOOK_CATEGORIES, CURATED_BOOKS } from '../data/mediaCatalog';
 import { downloadLibraryFile, downloadStudyNote } from '../lib/downloadHelper';
-import { LibraryFileItem, StudyNoteRecord } from '../types/app';
+import { db } from '../lib/firebase';
+import { BookResourceItem, LibraryFileItem, StudyNoteRecord } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 
 const FILE_CATEGORIES = ['الكل', 'تجويد', 'أذكار', 'ختمات', 'تفسير', 'صحة'] as const;
@@ -18,6 +21,8 @@ const NOTE_CATEGORY_LABELS: Record<StudyNoteRecord['category'], string> = {
 export const LibraryView: React.FC = () => {
   const { user, notes, saveStudyNote, deleteStudyNote } = useAuth();
   const [category, setCategory] = useState<(typeof FILE_CATEGORIES)[number]>('الكل');
+  const [bookCategory, setBookCategory] = useState<'all' | BookResourceItem['category']>('all');
+  const [dynamicBooks, setDynamicBooks] = useState<BookResourceItem[]>([]);
   const [previewItem, setPreviewItem] = useState<LibraryFileItem | null>(null);
 
   const [showNoteForm, setShowNoteForm] = useState(false);
@@ -26,6 +31,53 @@ export const LibraryView: React.FC = () => {
   const [noteCategory, setNoteCategory] = useState<StudyNoteRecord['category']>('tadabbur');
   const [noteSurahRef, setNoteSurahRef] = useState('');
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const loadBooks = async () => {
+      try {
+        const snap = await getDocs(
+          query(collection(db, 'books'), where('visibility', '==', 'public'), limit(40))
+        );
+        if (!mounted) return;
+        const rows = snap.docs
+          .map((s) => {
+            const d = s.data();
+            const ts = d.createdAt as { toMillis?: () => number } | undefined;
+            return {
+              id: s.id,
+              title: String(d.title || ''),
+              author: String(d.author || ''),
+              category: (d.category as BookResourceItem['category']) || 'tafsir',
+              pagesLabel: String(d.pagesLabel || ''),
+              summary: String(d.summary || ''),
+              externalUrl: String(d.externalUrl || ''),
+              isDynamic: true,
+              _ts: ts?.toMillis ? ts.toMillis() : 0,
+            };
+          })
+          .sort((a, b) => b._ts - a._ts)
+          .map(({ _ts: _ignore, ...rest }) => rest);
+        setDynamicBooks(rows);
+      } catch {
+        // Offline or rules not deployed yet
+      }
+    };
+    void loadBooks();
+    const handler = () => void loadBooks();
+    window.addEventListener('mishkat-books-updated', handler);
+    return () => {
+      mounted = false;
+      window.removeEventListener('mishkat-books-updated', handler);
+    };
+  }, []);
+
+  const allBooks = useMemo(() => [...dynamicBooks, ...CURATED_BOOKS], [dynamicBooks]);
+
+  const filteredBooks = useMemo(() => {
+    if (bookCategory === 'all') return allBooks;
+    return allBooks.filter((b) => b.category === bookCategory);
+  }, [allBooks, bookCategory]);
 
   const filteredFiles = useMemo(() => {
     if (category === 'الكل') return LIBRARY_FILES;
@@ -56,15 +108,82 @@ export const LibraryView: React.FC = () => {
     <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28 space-y-14">
       <div className="border-b border-[#E5DFD3] dark:border-[#28362F] pb-6">
         <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
-          أدلة مهيأة للطباعة · ملفاتك وملاحظاتك الشخصية
+          مصاحف معتمدة · أمهات الكتب · ملفات للطباعة · ملاحظاتك الشخصية
         </p>
         <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-          المكتبة والملفات
+          المكتبة والكتب والمصاحف
         </h1>
       </div>
 
-      {/* Curated Downloadable Library */}
+      {/* Books & Mushafs Catalog */}
       <section className="space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h2 className="font-serif-ar text-2xl sm:text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
+              <BookOpen className="w-6 h-6 text-[#144535] dark:text-[#C9A45C]" />
+              المصاحف وأمهات الكتب الإسلامية
+            </h2>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
+              طبعات موثقة من مجمع الملك فهد والمكتبة الشاملة ومصادر السنة المعتمدة.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
+            {BOOK_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => setBookCategory(cat.id)}
+                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+                  bookCategory === cat.id
+                    ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
+                    : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                {cat.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {filteredBooks.map((book) => (
+            <article
+              key={book.id}
+              className="flex flex-col border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-[#FEFDF9] dark:bg-[#17211C] p-6"
+            >
+              <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-2">
+                {BOOK_CATEGORIES.find((c) => c.id === book.category)?.label || book.category} · {book.pagesLabel}
+              </p>
+              <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-1 leading-snug">
+                {book.title}
+              </h3>
+              <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-3">{book.author}</p>
+              <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] flex-1 mb-5">
+                {book.summary}
+              </p>
+              <div className="flex items-center gap-3 pt-4 border-t border-[#E5DFD3] dark:border-[#28362F]">
+                {book.externalUrl && (
+                  <a
+                    href={book.externalUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    تصفّح المصدر الرسمي
+                  </a>
+                )}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* Curated Downloadable Library */}
+      <section className="space-y-6 pt-8 border-t border-[#E5DFD3] dark:border-[#28362F]">
+        <h2 className="font-serif-ar text-2xl sm:text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+          الملفات والأدلة الجاهزة للطباعة والتحميل
+        </h2>
         <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
           {FILE_CATEGORIES.map((cat) => (
             <button

@@ -209,6 +209,49 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidVideoLesson(data) {
+      return data.keys().hasAll([
+          'authorId', 'title', 'instructor', 'category',
+          'youtubeId', 'durationLabel', 'description', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'title', 'instructor', 'category',
+          'youtubeId', 'durationLabel', 'description', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.instructor is string && data.instructor.size() >= 1 && data.instructor.size() <= 80
+        && data.category is string && data.category in ['tajweed', 'tafsir', 'seerah', 'stories', 'adhkar', 'general']
+        && data.youtubeId is string && data.youtubeId.size() == 11 && data.youtubeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.durationLabel is string && data.durationLabel.size() <= 40
+        && data.description is string && data.description.size() <= 600
+        && data.visibility is string && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookResource(data) {
+      return data.keys().hasAll([
+          'authorId', 'title', 'author', 'category',
+          'pagesLabel', 'summary', 'externalUrl', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'title', 'author', 'category',
+          'pagesLabel', 'summary', 'externalUrl', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 100
+        && data.category is string && data.category in ['mushaf', 'tafsir', 'hadith', 'adhkar', 'seerah', 'tajweed']
+        && data.pagesLabel is string && data.pagesLabel.size() <= 60
+        && data.summary is string && data.summary.size() >= 1 && data.summary.size() <= 800
+        && data.externalUrl is string && data.externalUrl.size() <= 500
+        && (data.externalUrl.size() == 0 || data.externalUrl.matches('^https://.*'))
+        && data.visibility is string && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // Private user profiles (strictly restricted to owner or verified platform admin)
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
@@ -421,6 +464,52 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if isPlatformOwner() && isValidId(adminId);
+    }
+
+    // Dynamic video lessons (owner/admin write, public read)
+    match /videos/{videoId} {
+      allow get: if isValidId(videoId) && (existing().visibility == 'public' || isAdmin());
+      allow list: if existing().visibility == 'public' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(videoId)
+        && isValidVideoLesson(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(videoId)
+        && isValidVideoLesson(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().visibility == existing().visibility
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'instructor', 'category', 'youtubeId', 'durationLabel', 'description', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(videoId);
+    }
+
+    // Dynamic books & Mushafs (owner/admin write, public read)
+    match /books/{bookId} {
+      allow get: if isValidId(bookId) && (existing().visibility == 'public' || isAdmin());
+      allow list: if existing().visibility == 'public' || isAdmin();
+      allow create: if isAdmin()
+        && isValidId(bookId)
+        && isValidBookResource(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(bookId)
+        && isValidBookResource(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().visibility == existing().visibility
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'author', 'category', 'pagesLabel', 'summary', 'externalUrl', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(bookId);
     }
   }
 }
