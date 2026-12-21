@@ -1,0 +1,231 @@
+export interface SurahSummary {
+  number: number;
+  name: string;
+  englishName: string;
+  englishNameTranslation: string;
+  numberOfAyahs: number;
+  revelationType: 'Meccan' | 'Medinan';
+}
+
+export interface AyahItem {
+  number: number;
+  numberInSurah: number;
+  text: string;
+  juz: number;
+  page: number;
+  hizbQuarter: number;
+  sajda?: boolean | object;
+  tafsir?: string;
+}
+
+export interface SurahDetail {
+  number: number;
+  name: string;
+  englishName: string;
+  revelationType: 'Meccan' | 'Medinan';
+  numberOfAyahs: number;
+  ayahs: AyahItem[];
+}
+
+export interface MushafPage {
+  pageNumber: number;
+  ayahs: (AyahItem & {
+    surah: {
+      number: number;
+      name: string;
+      revelationType: 'Meccan' | 'Medinan';
+    };
+  })[];
+}
+
+export interface Reciter {
+  id: string;
+  name: string;
+  style: string;
+  country: string;
+  serverBase: string;
+  description: string;
+}
+
+export interface LessonItem {
+  id: string;
+  courseId: string;
+  courseTitle: string;
+  order: number;
+  title: string;
+  durationLabel: string;
+  level: string;
+  reference: string;
+  summary: string;
+  paragraphs: string[];
+  takeaways: string[];
+}
+
+export interface LibraryFileItem {
+  id: string;
+  title: string;
+  category: 'تجويد' | 'أذكار' | 'ختمات' | 'تفسير' | 'صحة';
+  format: 'HTML للطباعة' | 'ملف نصي';
+  pagesLabel: string;
+  summary: string;
+  sections: { heading: string; body: string }[];
+}
+
+export interface PropheticDrinkItem {
+  id: string;
+  name: string;
+  category: 'مشروب دافئ' | 'منقوع طبيعي' | 'غذاء ومشروب قرآني';
+  reference: string;
+  timing: string;
+  summary: string;
+  ingredients: string[];
+  preparation: string[];
+  note: string;
+}
+
+export interface HabitDefinition {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: 'قرآن' | 'ذكر' | 'صحة';
+}
+
+export interface TasbeehPreset {
+  id: string;
+  title: string;
+  arabicText: string;
+  category: 'tasbeeh' | 'morning' | 'evening' | 'after_prayer' | 'custom';
+  target: number;
+  virtue: string;
+}
+
+export interface UserProfile {
+  uid: string;
+  displayName: string;
+  email: string;
+  lastSurahNumber: number;
+  lastAyahNumber: number;
+  lastPageNumber: number;
+  khatmaTargetDays: number;
+  khatmaCompletedJuz: number[];
+  fontSize: number;
+  preferredReciterId: string;
+}
+
+export interface BookmarkRecord {
+  id: string;
+  ownerId: string;
+  surahNumber: number;
+  surahName: string;
+  ayahNumber: number;
+  pageNumber: number;
+  ayahText: string;
+  note: string;
+}
+
+export interface StudyNoteRecord {
+  id: string;
+  ownerId: string;
+  title: string;
+  content: string;
+  category: 'tadabbur' | 'tajweed' | 'tafsir' | 'adhkar' | 'health';
+  surahRef: string;
+  updatedAtLabel?: string;
+}
+
+export interface TasbeehStateRecord {
+  id: string;
+  title: string;
+  arabicText: string;
+  category: 'tasbeeh' | 'morning' | 'evening' | 'after_prayer' | 'custom';
+  target: number;
+  count: number;
+  totalCount: number;
+  virtue?: string;
+}
+
+export interface CommunityPostRecord {
+  id: string;
+  authorId: string;
+  authorName: string;
+  title: string;
+  content: string;
+  category: 'tadabbur' | 'dua' | 'benefit' | 'wellness' | 'khatma';
+  surahRef: string;
+  visibility: 'public';
+  createdAtMs: number;
+}
+
+export interface QuranSearchResult {
+  number: number;
+  numberInSurah: number;
+  text: string;
+  surah: {
+    number: number;
+    name: string;
+    englishName: string;
+    revelationType: 'Meccan' | 'Medinan';
+  };
+}
+
+export interface RadioStation {
+  id: string;
+  name: string;
+  description: string;
+  streamUrl: string;
+}
+
+export interface PrayerCity {
+  id: string;
+  nameAr: string;
+  city: string;
+  country: string;
+  lat: number;
+  lng: number;
+}
+
+export interface PrayerTimingsData {
+  Fajr: string;
+  Sunrise: string;
+  Dhuhr: string;
+  Asr: string;
+  Maghrib: string;
+  Isha: string;
+  hijriDate: string;
+  gregorianDate: string;
+}
+
+export interface AdhkarItem {
+  id: string;
+  category: 'morning' | 'evening' | 'after_prayer' | 'sleep' | 'wakeup';
+  text: string;
+  count: number;
+  source: string;
+}
+
+export interface DailyVerseItem {
+  surahNumber: number;
+  surahName: string;
+  ayahNumber: number;
+  text: string;
+  reflection: string;
+}
+
+export interface QuizQuestion {
+  question: string;
+  options: string[];
+  correctIndex: number;
+  explanation: string;
+}
+
+export type ActiveTab =
+  | 'home'
+  | 'mushaf'
+  | 'recitations'
+  | 'lessons'
+  | 'library'
+  | 'wellness'
+  | 'tasbeeh'
+  | 'prayers'
+  | 'community'
+  | 'account';

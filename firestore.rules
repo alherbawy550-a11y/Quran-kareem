@@ -1,0 +1,352 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Default deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Entity validators (aligned verbatim with firebase-blueprint.json)
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'email', 'lastSurahNumber', 'lastAyahNumber',
+          'lastPageNumber', 'khatmaTargetDays', 'khatmaCompletedJuz',
+          'fontSize', 'preferredReciterId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'email', 'lastSurahNumber', 'lastAyahNumber',
+          'lastPageNumber', 'khatmaTargetDays', 'khatmaCompletedJuz',
+          'fontSize', 'preferredReciterId', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.lastSurahNumber is int && data.lastSurahNumber >= 1 && data.lastSurahNumber <= 114
+        && data.lastAyahNumber is int && data.lastAyahNumber >= 1 && data.lastAyahNumber <= 286
+        && data.lastPageNumber is int && data.lastPageNumber >= 1 && data.lastPageNumber <= 604
+        && data.khatmaTargetDays is int && data.khatmaTargetDays >= 7 && data.khatmaTargetDays <= 365
+        && data.khatmaCompletedJuz is list && data.khatmaCompletedJuz.size() <= 30
+        && (data.khatmaCompletedJuz.size() == 0 || (data.khatmaCompletedJuz[0] is int && data.khatmaCompletedJuz[0] >= 1 && data.khatmaCompletedJuz[0] <= 30))
+        && data.fontSize is int && data.fontSize >= 20 && data.fontSize <= 48
+        && data.preferredReciterId is string && data.preferredReciterId.size() >= 1 && data.preferredReciterId.size() <= 64
+        && data.preferredReciterId.matches('^[a-zA-Z0-9_.\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'surahNumber', 'surahName', 'ayahNumber',
+          'pageNumber', 'ayahText', 'note', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'surahNumber', 'surahName', 'ayahNumber',
+          'pageNumber', 'ayahText', 'note', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.surahNumber is int && data.surahNumber >= 1 && data.surahNumber <= 114
+        && data.surahName is string && data.surahName.size() >= 1 && data.surahName.size() <= 80
+        && data.ayahNumber is int && data.ayahNumber >= 1 && data.ayahNumber <= 286
+        && data.pageNumber is int && data.pageNumber >= 1 && data.pageNumber <= 604
+        && data.ayahText is string && data.ayahText.size() >= 1 && data.ayahText.size() <= 1500
+        && data.note is string && data.note.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTasbeehCounter(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'arabicText', 'category',
+          'target', 'count', 'totalCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'arabicText', 'category',
+          'target', 'count', 'totalCount', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.arabicText is string && data.arabicText.size() >= 1 && data.arabicText.size() <= 400
+        && data.category is string && data.category in ['tasbeeh', 'morning', 'evening', 'after_prayer', 'custom']
+        && data.target is int && data.target >= 1 && data.target <= 10000
+        && data.count is int && data.count >= 0 && data.count <= 100000
+        && data.totalCount is int && data.totalCount >= 0 && data.totalCount <= 10000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLessonProgress(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'lessonId', 'courseId', 'completed', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'lessonId', 'courseId', 'completed', 'note', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.lessonId is string && data.lessonId.size() >= 1 && data.lessonId.size() <= 64 && data.lessonId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.courseId is string && data.courseId.size() >= 1 && data.courseId.size() <= 64 && data.courseId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.completed is bool
+        && data.note is string && data.note.size() <= 800
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyNote(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'content', 'category', 'surahRef', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'content', 'category', 'surahRef', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 4000
+        && data.category is string && data.category in ['tadabbur', 'tajweed', 'tafsir', 'adhkar', 'health']
+        && data.surahRef is string && data.surahRef.size() <= 80
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDailyHabit(data, userId) {
+      return data.keys().hasAll([
+          'ownerId', 'dateKey', 'completedIds', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'dateKey', 'completedIds', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == userId
+        && data.dateKey is string && data.dateKey.size() <= 16 && data.dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.completedIds is list && data.completedIds.size() <= 25
+        && (data.completedIds.size() == 0 || (data.completedIds[0] is string && data.completedIds[0].size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPost(data) {
+      return data.keys().hasAll([
+          'authorId', 'authorName', 'title', 'content',
+          'category', 'surahRef', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authorId', 'authorName', 'title', 'content',
+          'category', 'surahRef', 'visibility', 'createdAt', 'updatedAt'
+        ])
+        && data.authorId is string && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 2000
+        && data.category is string && data.category in ['tadabbur', 'dua', 'benefit', 'wellness', 'khatma']
+        && data.surahRef is string && data.surahRef.size() <= 80
+        && data.visibility is string && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Private user profiles (NO list allowed to protect PII email)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().email == request.auth.token.email
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'lastSurahNumber', 'lastAyahNumber', 'lastPageNumber',
+          'khatmaTargetDays', 'khatmaCompletedJuz', 'fontSize',
+          'preferredReciterId', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+
+      // Bookmarks
+      match /bookmarks/{bookmarkId} {
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && isOwner(userId)
+          && isValidBookmark(incoming(), userId)
+          && incoming().createdAt == request.time
+          && hasParentUser(userId);
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(bookmarkId)
+          && isOwner(userId)
+          && isValidBookmark(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note']);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(bookmarkId) && isOwner(userId);
+      }
+
+      // Digital tasbeeh counters
+      match /tasbeehCounters/{counterId} {
+        allow get: if isValidId(userId) && isValidId(counterId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(counterId)
+          && isOwner(userId)
+          && isValidTasbeehCounter(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(counterId)
+          && isOwner(userId)
+          && isValidTasbeehCounter(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'arabicText', 'target', 'count', 'totalCount', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(counterId) && isOwner(userId);
+      }
+
+      // Lesson progress
+      match /lessonProgress/{lessonId} {
+        allow get: if isValidId(userId) && isValidId(lessonId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(lessonId)
+          && isOwner(userId)
+          && isValidLessonProgress(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(lessonId)
+          && isOwner(userId)
+          && isValidLessonProgress(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().lessonId == existing().lessonId
+          && incoming().courseId == existing().courseId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'note', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(lessonId) && isOwner(userId);
+      }
+
+      // Personal study notes / files
+      match /notes/{noteId} {
+        allow get: if isValidId(userId) && isValidId(noteId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && isValidStudyNote(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(noteId)
+          && isOwner(userId)
+          && isValidStudyNote(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'content', 'category', 'surahRef', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(noteId) && isOwner(userId);
+      }
+
+      // Daily wellness & Sunnah habits
+      match /habits/{habitId} {
+        allow get: if isValidId(userId) && isValidId(habitId) && isOwner(userId);
+        allow list: if isOwner(userId) && existing().ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(habitId)
+          && isOwner(userId)
+          && isValidDailyHabit(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && hasParentUser(userId);
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(habitId)
+          && isOwner(userId)
+          && isValidDailyHabit(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().dateKey == existing().dateKey
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['completedIds', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(habitId) && isOwner(userId);
+      }
+    }
+
+    // Public community reflections (no PII)
+    match /posts/{postId} {
+      allow get: if isValidId(postId) && existing().visibility == 'public';
+      allow list: if existing().visibility == 'public';
+      allow create: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(postId)
+        && isValidPost(incoming())
+        && existing().authorId == request.auth.uid
+        && incoming().authorId == existing().authorId
+        && incoming().authorName == existing().authorName
+        && incoming().visibility == existing().visibility
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'content', 'category', 'surahRef', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(postId)
+        && existing().authorId == request.auth.uid;
+    }
+  }
+}

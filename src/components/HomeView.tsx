@@ -1,0 +1,413 @@
+import React, { useState } from 'react';
+import { ArrowLeft, BookOpen, Compass, Copy, Download, Headphones, Play, RefreshCw } from 'lucide-react';
+import { ActiveTab } from '../types/app';
+import { FEATURED_IMAGE_PATHS } from '../lib/quranApi';
+import { downloadVerseCardPng } from '../lib/cardGenerator';
+import { useAuth } from '../contexts/AuthContext';
+import { useAudio } from '../contexts/AudioContext';
+import { DAILY_HABITS, DAILY_VERSES, LESSONS, LIBRARY_FILES, PROPHETIC_DRINKS } from '../data/content';
+import { SafeImage } from './SafeImage';
+
+interface HomeViewProps {
+  onNavigate: (tab: ActiveTab) => void;
+  onOpenSurah: (surahNumber: number, ayahNumber?: number) => void;
+}
+
+export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) => {
+  const { user, profile, bookmarks, completedLessons, todayHabits } = useAuth();
+  const { playSurah } = useAudio();
+  const [verseIdx, setVerseIdx] = useState<number>(() => new Date().getDate() % DAILY_VERSES.length);
+  const [verseCopied, setVerseCopied] = useState(false);
+
+  const currentVerse = DAILY_VERSES[verseIdx];
+  const lastSurah = profile?.lastSurahNumber || 1;
+  const completedJuzCount = profile?.khatmaCompletedJuz?.length || 0;
+  const completedLessonsCount = Object.values(completedLessons).filter(Boolean).length;
+
+  const handleCopyVerse = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        `﴿ ${currentVerse.text} ﴾ — سورة ${currentVerse.surahName} (${currentVerse.ayahNumber})`
+      );
+      setVerseCopied(true);
+      setTimeout(() => setVerseCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  return (
+    <div className="space-y-16 sm:space-y-24 pb-20">
+      {/* Editorial Hero Split */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-8 sm:pt-12">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+          <div className="lg:col-span-6 flex flex-col justify-center">
+            <p className="text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C] mb-4">
+              القرآن الكريم · التلاوات · العلم النافع · زاد العافية
+            </p>
+            <h1 className="font-serif-ar text-[clamp(2.4rem,4.4vw,3.9rem)] font-bold leading-[1.22] text-[#1B1E1C] dark:text-[#F2EFE9] text-balance mb-5">
+              سكينة التلاوة ووضوح الفهم في مكان واحد
+            </h1>
+            <p className="text-base sm:text-[17px] leading-[1.85] text-[#5C615B] dark:text-[#A9B1A9] max-w-xl mb-8">
+              منصة عربية متكاملة لقراءة المصحف الشريف بالتصفح حسب السور والصفحات، الاستماع لتلاوات كبار القراء، دراسة التجويد والتفسير، تحميل الملفات المنظمة، متابعة المشروبات والأغذية القرآنية والنبوية، والذكر عبر السبحة الإلكترونية بحساب يحفظ تقدمك.
+            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => onOpenSurah(lastSurah)}
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-sm font-medium transition-colors whitespace-nowrap"
+              >
+                <BookOpen className="w-4 h-4" />
+                {user && lastSurah > 1 ? `متابعة السورة رقم ${lastSurah}` : 'افتح المصحف الشريف'}
+              </button>
+              <button
+                type="button"
+                onClick={() => playSurah(36, 'يس')}
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] text-sm font-medium transition-colors whitespace-nowrap"
+              >
+                <Play className="w-4 h-4 fill-current text-[#144535] dark:text-[#C9A45C]" />
+                استمع لسورة يس
+              </button>
+            </div>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-6">
+              برعاية وتطوير: <strong className="font-semibold text-[#144535] dark:text-[#C9A45C]">محمد رمضان الحرباوي</strong>
+            </p>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="relative overflow-hidden rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] h-full min-h-[300px] sm:min-h-[420px]">
+              <SafeImage
+                src={FEATURED_IMAGE_PATHS.heroMushaf}
+                alt="مصحف كريم على حامل خشبي في فناء حجري مضاء بنور الصباح"
+                fallbackTitle="مشكاة — نور القرآن"
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
+              <div className="absolute bottom-6 inset-x-6 text-white">
+                <p className="font-quran text-xl sm:text-2xl leading-[2.1] text-balance">
+                  ﴿اللَّهُ نُورُ السَّمَاوَاتِ وَالْأَرْضِ ۚ مَثَلُ نُورِهِ كَمِشْكَاةٍ فِيهَا مِصْبَاحٌ﴾
+                </p>
+                <p className="text-xs text-white/80 mt-2">سورة النور · الآية 35</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Utility Ribbon — Full-width 4-column strip below hero */}
+        <div className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E5DFD3] dark:bg-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl overflow-hidden">
+          <button
+            type="button"
+            onClick={() => onNavigate('mushaf')}
+            className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
+          >
+            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">المصحف الشريف</div>
+            <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+              114 سورة · 604 صفحات
+            </div>
+            <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1 tabular-nums">
+              {bookmarks.length} علامة محفوظة
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('account')}
+            className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
+          >
+            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">خطة الختمة</div>
+            <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+              {completedJuzCount} من 30 جزءاً
+            </div>
+            <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1">
+              {user ? 'مرتبطة بحسابك' : 'سجّل الدخول للمزامنة'}
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('lessons')}
+            className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
+          >
+            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">الدروس والشروحات</div>
+            <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+              {completedLessonsCount} / {LESSONS.length} مكتمل
+            </div>
+            <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1">
+              تجويد · تفسير · تدبر
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('wellness')}
+            className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
+          >
+            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">عادات اليوم والعافية</div>
+            <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+              {todayHabits.length} / {DAILY_HABITS.length} منجز
+            </div>
+            <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1">
+              أذكار ومشروبات طبيعية
+            </div>
+          </button>
+        </div>
+      </section>
+
+      {/* Editorial 3-Feature Directory */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-5 mb-10">
+          <div>
+            <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1.5">أقسام المنصة</p>
+            <h2 className="font-serif-ar text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              رحلتك اليومية مع القرآن الكريم
+            </h2>
+          </div>
+          <p className="text-sm text-[#5C615B] dark:text-[#A9B1A9] max-w-md">
+            صُممت الأقسام لتجمع بين القراءة الهادئة، الاستماع الخاشع، التعلّم المنهجي، وروتين العافية اليومي.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+          {/* Card 1: Recitations */}
+          <article className="group flex flex-col">
+            <button
+              type="button"
+              onClick={() => onNavigate('recitations')}
+              className="overflow-hidden rounded-xl border border-[#E5DFD3] dark:border-[#28362F] aspect-[4/3] mb-4 text-right"
+            >
+              <SafeImage
+                src={FEATURED_IMAGE_PATHS.recitationAlcove}
+                alt="ركن هادئ لتلاوة القرآن الكريم قرب نافذة مطلة على شجر الزيتون"
+                fallbackTitle="التلاوات الصوتية"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              />
+            </button>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1.5">
+              6 قرّاء · بث صوتي مباشر · تحكم بالسرعة
+            </p>
+            <h3 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-2">
+              التلاوات الصوتية الخاشعة
+            </h3>
+            <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] mb-4 flex-1">
+              استمع لكامل المصحف بأصوات العفاسي، الحصري، المنشاوي، عبد الباسط، ماهر المعيقلي، والسديس مع مشغل دائم وتكرار السورة.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('recitations')}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#144535] dark:text-[#C9A45C] hover:underline self-start"
+            >
+              <Headphones className="w-4 h-4" />
+              تصفح القراء والسور
+            </button>
+          </article>
+
+          {/* Card 2: Lessons & Library */}
+          <article className="group flex flex-col">
+            <button
+              type="button"
+              onClick={() => onNavigate('library')}
+              className="overflow-hidden rounded-xl border border-[#E5DFD3] dark:border-[#28362F] aspect-[4/3] mb-4 text-right"
+            >
+              <SafeImage
+                src={FEATURED_IMAGE_PATHS.libraryManuscripts}
+                alt="مكتبة تراثية هادئة تضم كتباً ومخطوطات ودفتراً للملاحظات"
+                fallbackTitle="الدروس والمكتبة"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              />
+            </button>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1.5 tabular-nums">
+              {LESSONS.length} دروس · {LIBRARY_FILES.length} ملفات للتحميل
+            </p>
+            <h3 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-2">
+              الدروس والمكتبة والملفات
+            </h3>
+            <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] mb-4 flex-1">
+              سلاسل مرتبة في التجويد والتفسير الميسر والتدبر مع إمكانية تحميل جداول الختمات وكتيبات الأذكار كملفات مهيأة للطباعة.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('library')}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#144535] dark:text-[#C9A45C] hover:underline self-start"
+            >
+              افتح المكتبة والملفات
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          </article>
+
+          {/* Card 3: Wellness & Prophetic Drinks */}
+          <article className="group flex flex-col">
+            <button
+              type="button"
+              onClick={() => onNavigate('wellness')}
+              className="overflow-hidden rounded-xl border border-[#E5DFD3] dark:border-[#28362F] aspect-[4/3] mb-4 text-right"
+            >
+              <SafeImage
+                src={FEATURED_IMAGE_PATHS.propheticInfusions}
+                alt="مشروب الزنجبيل الدافئ مع عسل طبيعي وحبة البركة وتمر وتين وأغصان زيتون"
+                fallbackTitle="زاد الصحة والمشروبات"
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+              />
+            </button>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1.5 tabular-nums">
+              {PROPHETIC_DRINKS.length} وصفات · أذكار · رقية شرعية
+            </p>
+            <h3 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-2">
+              زاد الصحة والمشروبات النبوية
+            </h3>
+            <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] mb-4 flex-1">
+              دليل متوازن للمشروبات والأغذية المذكورة في القرآن والسنة كالعسل والزنجبيل والحبة السوداء والتمر والتين والزيتون مع قائمة عادات يومية.
+            </p>
+            <button
+              type="button"
+              onClick={() => onNavigate('wellness')}
+              className="inline-flex items-center gap-1.5 text-sm font-medium text-[#144535] dark:text-[#C9A45C] hover:underline self-start"
+            >
+              استكشف زاد الصحة
+              <ArrowLeft className="w-4 h-4" />
+            </button>
+          </article>
+        </div>
+      </section>
+
+      {/* Daily Verse Spotlight Card */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8">
+        <div className="rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#144535] dark:bg-[#193329] text-white p-7 sm:p-11">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
+            <div className="space-y-4 max-w-2xl">
+              <p className="text-xs text-[#E4C98B]">
+                آية وتدبر اليوم · سورة {currentVerse.surahName} · الآية {currentVerse.ayahNumber}
+              </p>
+              <p className="font-quran text-3xl sm:text-4xl leading-[2.0] text-[#FBF9F4]">
+                ﴿ {currentVerse.text} ﴾
+              </p>
+              <p className="text-sm sm:text-base text-white/80 leading-relaxed">
+                {currentVerse.reflection}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap lg:flex-col items-stretch gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => void downloadVerseCardPng(currentVerse)}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#C9A45C] hover:bg-[#D5B26E] text-[#101714] text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                <Download className="w-4 h-4" />
+                حفظ كبطاقة صورة
+              </button>
+              <button
+                type="button"
+                onClick={() => onOpenSurah(currentVerse.surahNumber, currentVerse.ayahNumber)}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border border-white/25 hover:bg-white/10 text-white text-xs font-medium transition-colors whitespace-nowrap"
+              >
+                <BookOpen className="w-4 h-4" />
+                اقرأها في المصحف
+              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyVerse()}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-white/20 hover:bg-white/10 text-white text-xs font-medium transition-colors"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  {verseCopied ? 'تم النسخ' : 'نسخ'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVerseIdx((i) => (i + 1) % DAILY_VERSES.length)}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-white/20 hover:bg-white/10 text-white text-xs font-medium transition-colors"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  آية أخرى
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Secondary Quiet Links: Tasbeeh + Prayers + Community + Quick Surahs */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8">
+        <div className="border-t border-[#E5DFD3] dark:border-[#28362F] pt-12 grid grid-cols-1 lg:grid-cols-12 gap-10">
+          <div className="lg:col-span-5 space-y-4">
+            <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C]">الذكر والصلاة والمجتمع</p>
+            <h2 className="font-serif-ar text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              السبحة وأذكار اليوم ومواقيت الصلاة
+            </h2>
+            <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
+              تابع أوقات الصلاة واتجاه القبلة، وحافظ على أذكار الصباح والمساء والتسبيح عبر سبحة تفاعلية تحفظ مجموعك، وشارك تدبراتك في مساحة الخواطر.
+            </p>
+            <div className="flex flex-wrap gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => onNavigate('prayers')}
+                className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-sm font-medium transition-colors"
+              >
+                <Compass className="w-4 h-4" />
+                مواقيت الصلاة والقبلة
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('tasbeeh')}
+                className="px-5 py-2.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] text-sm font-medium transition-colors"
+              >
+                السبحة وحصن المسلم
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('community')}
+                className="px-5 py-2.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] text-sm font-medium transition-colors"
+              >
+                الخواطر
+              </button>
+            </div>
+          </div>
+
+          <div className="lg:col-span-7">
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-4">سور يُنصح بقراءتها يومياً</p>
+            <div className="divide-y divide-[#E5DFD3] dark:divide-[#28362F] border-y border-[#E5DFD3] dark:border-[#28362F]">
+              {[
+                { num: 1, name: 'الفاتحة', meta: 'مكية · 7 آيات · فاتحة الكتاب' },
+                { num: 18, name: 'الكهف', meta: 'مكية · 110 آيات · نور الجمعة' },
+                { num: 36, name: 'يس', meta: 'مكية · 83 آية · تذكير وخشوع' },
+                { num: 55, name: 'الرحمن', meta: 'مدنية · 78 آية · تأمل في النعم' },
+                { num: 67, name: 'الملك', meta: 'مكية · 30 آية · قبل النوم' },
+              ].map((s) => (
+                <div
+                  key={s.num}
+                  className="flex items-center justify-between gap-4 py-3.5 hover:bg-[#F3EFE6]/60 dark:hover:bg-[#1C2722]/60 px-2 rounded-lg transition-colors"
+                >
+                  <button
+                    type="button"
+                    onClick={() => onOpenSurah(s.num)}
+                    className="flex items-center gap-4 text-right min-w-0 flex-1"
+                  >
+                    <span className="w-8 h-8 rounded-full border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] flex items-center justify-center tabular-nums shrink-0">
+                      {s.num}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="font-serif-ar text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                        سورة {s.name}
+                      </div>
+                      <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] truncate">
+                        {s.meta}
+                      </div>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => playSurah(s.num, s.name)}
+                    aria-label={`تشغيل سورة ${s.name}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium text-[#144535] dark:text-[#C9A45C] hover:bg-[#144535]/10 dark:hover:bg-[#2E7D63]/25 transition-colors shrink-0"
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    استماع
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+  );
+};

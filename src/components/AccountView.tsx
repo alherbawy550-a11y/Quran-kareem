@@ -1,0 +1,257 @@
+import React, { useState } from 'react';
+import { BookOpen, LogOut, Trash2 } from 'lucide-react';
+import { useAuth } from '../contexts/AuthContext';
+import { LESSONS } from '../data/content';
+
+interface AccountViewProps {
+  onOpenSurah: (surahNumber: number) => void;
+}
+
+export const AccountView: React.FC<AccountViewProps> = ({ onOpenSurah }) => {
+  const {
+    user,
+    profile,
+    signingIn,
+    authError,
+    bookmarks,
+    completedLessons,
+    notes,
+    signInWithGoogle,
+    logOut,
+    updateProfileFields,
+    removeBookmark,
+    clearAuthError,
+  } = useAuth();
+
+  const [displayNameDraft, setDisplayNameDraft] = useState(profile?.displayName || '');
+  const [savingName, setSavingName] = useState(false);
+
+  if (!user) {
+    return (
+      <div className="max-w-xl mx-auto px-5 sm:px-8 py-16 pb-28">
+        <div className="border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-white dark:bg-[#17211C] p-8 sm:p-10 text-center space-y-5">
+          <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C]">نظام الحسابات الشخصية</p>
+          <h1 className="font-serif-ar text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+            احفظ ختمتك وملاحظاتك عبر أجهزتك
+          </h1>
+          <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
+            عند تسجيل الدخول بحساب Google، تُحفظ تلقائياً علاماتك المرجعية في المصحف، آخر سورة وصفحة وصلت إليها، جدول الأجزاء المنجزة، الدروس المكتملة، ملاحظاتك الشخصية، وعداد السبحة الإلكترونية.
+          </p>
+          {authError && (
+            <p className="text-xs text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/40 rounded-lg px-4 py-2">
+              {authError}
+            </p>
+          )}
+          <button
+            type="button"
+            disabled={signingIn}
+            onClick={() => {
+              clearAuthError();
+              void signInWithGoogle();
+            }}
+            className="w-full sm:w-auto px-7 py-3 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-sm font-medium transition-colors disabled:opacity-60"
+          >
+            {signingIn ? 'جاري تسجيل الدخول...' : 'المتابعة بحساب Google'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const completedJuz = profile?.khatmaCompletedJuz || [];
+  const targetDays = profile?.khatmaTargetDays || 30;
+  const completedLessonsCount = Object.values(completedLessons).filter(Boolean).length;
+
+  const toggleJuz = (juzNum: number) => {
+    const exists = completedJuz.includes(juzNum);
+    const next = exists
+      ? completedJuz.filter((n) => n !== juzNum)
+      : [...completedJuz, juzNum].sort((a, b) => a - b);
+    void updateProfileFields({ khatmaCompletedJuz: next });
+  };
+
+  const handleSaveName = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = displayNameDraft.trim();
+    if (!cleaned) return;
+    setSavingName(true);
+    try {
+      await updateProfileFields({ displayName: cleaned });
+    } finally {
+      setSavingName(false);
+    }
+  };
+
+  return (
+    <div className="max-w-6xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28 space-y-12">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-6">
+        <div>
+          <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
+            {profile?.email || user.email}
+          </p>
+          <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+            أهلاً، {profile?.displayName || user.displayName || 'مستخدم مشكاة'}
+          </h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => void logOut()}
+          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9] self-start"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+          تسجيل الخروج
+        </button>
+      </div>
+
+      {/* Summary Strip */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E5DFD3] dark:bg-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl overflow-hidden">
+        <div className="bg-white dark:bg-[#17211C] p-5">
+          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">أجزاء الختمة</div>
+          <div className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+            {completedJuz.length} / 30
+          </div>
+        </div>
+        <div className="bg-white dark:bg-[#17211C] p-5">
+          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">العلامات المرجعية</div>
+          <div className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+            {bookmarks.length}
+          </div>
+        </div>
+        <div className="bg-white dark:bg-[#17211C] p-5">
+          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">الدروس المكتملة</div>
+          <div className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+            {completedLessonsCount} / {LESSONS.length}
+          </div>
+        </div>
+        <div className="bg-white dark:bg-[#17211C] p-5">
+          <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">ملفاتي الشخصية</div>
+          <div className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+            {notes.length}
+          </div>
+        </div>
+      </div>
+
+      {/* Khatma 30 Juz Tracker */}
+      <section className="space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              خطة ختمة القرآن الكريم
+            </h2>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
+              اضغط على رقم الجزء لتحديده كمكتمل في ختمتك الحالية.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+            <span>المدة المستهدفة:</span>
+            <select
+              value={targetDays}
+              onChange={(e) =>
+                void updateProfileFields({ khatmaTargetDays: Number(e.target.value) })
+              }
+              className="px-2.5 py-1.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums"
+            >
+              <option value={15}>15 يوماً</option>
+              <option value={30}>30 يوماً</option>
+              <option value={60}>60 يوماً</option>
+              <option value={90}>90 يوماً</option>
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
+          {Array.from({ length: 30 }, (_, idx) => {
+            const juzNum = idx + 1;
+            const done = completedJuz.includes(juzNum);
+            return (
+              <button
+                key={juzNum}
+                type="button"
+                onClick={() => toggleJuz(juzNum)}
+                className={`py-3 rounded-lg text-sm font-medium tabular-nums border transition-colors ${
+                  done
+                    ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#2E7D63] dark:border-[#2E7D63]'
+                    : 'bg-white dark:bg-[#17211C] border-[#E5DFD3] dark:border-[#28362F] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]'
+                }`}
+              >
+                {juzNum}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Bookmarks List */}
+      <section className="space-y-4 pt-6 border-t border-[#E5DFD3] dark:border-[#28362F]">
+        <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+          العلامات المرجعية المحفوظة
+        </h2>
+        {bookmarks.length === 0 ? (
+          <p className="text-sm text-[#5C615B] dark:text-[#A9B1A9]">
+            لم تحفظ أي آية بعد. أثناء قراءة المصحف، اضغط «حفظ علامة» أسفل أي آية لإضافتها هنا.
+          </p>
+        ) : (
+          <div className="divide-y divide-[#E5DFD3] dark:divide-[#28362F] border-y border-[#E5DFD3] dark:border-[#28362F]">
+            {bookmarks.map((b) => (
+              <div key={b.id} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                <div className="space-y-1 min-w-0">
+                  <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] tabular-nums">
+                    سورة {b.surahName} · آية {b.ayahNumber} · صفحة {b.pageNumber}
+                  </p>
+                  <p className="font-quran text-xl text-[#1B1E1C] dark:text-[#F2EFE9] leading-relaxed">
+                    {b.ayahText}
+                  </p>
+                </div>
+                <div className="flex items-center gap-3 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => onOpenSurah(b.surahNumber)}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[#144535] dark:text-[#C9A45C] hover:underline"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    فتح السورة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void removeBookmark(b.id)}
+                    className="inline-flex items-center gap-1 text-xs text-red-700 dark:text-red-300 hover:underline"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    حذف
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      {/* Profile Display Name Update */}
+      <section className="pt-6 border-t border-[#E5DFD3] dark:border-[#28362F]">
+        <form onSubmit={(e) => void handleSaveName(e)} className="max-w-md space-y-3">
+          <label className="block text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9]">
+            تحديث الاسم المعروض في الحساب والخواطر
+          </label>
+          <div className="flex items-center gap-2">
+            <input
+              type="text"
+              maxLength={80}
+              value={displayNameDraft}
+              onChange={(e) => setDisplayNameDraft(e.target.value)}
+              placeholder={profile?.displayName || 'الاسم'}
+              className="flex-1 px-3.5 py-2 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+            />
+            <button
+              type="submit"
+              disabled={savingName}
+              className="px-4 py-2 rounded-lg bg-[#144535] text-white text-xs font-medium disabled:opacity-60"
+            >
+              {savingName ? 'حفظ...' : 'حفظ'}
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>
+  );
+};

@@ -1,0 +1,179 @@
+import React, { useState } from 'react';
+import { Menu, Moon, Sun, User, X } from 'lucide-react';
+import { ActiveTab } from '../types/app';
+import { useAuth } from '../contexts/AuthContext';
+
+interface HeaderProps {
+  activeTab: ActiveTab;
+  onNavigate: (tab: ActiveTab) => void;
+  darkMode: boolean;
+  onToggleDarkMode: () => void;
+}
+
+const PRIMARY_NAV: { id: ActiveTab; label: string }[] = [
+  { id: 'mushaf', label: 'المصحف' },
+  { id: 'recitations', label: 'التلاوات' },
+  { id: 'lessons', label: 'الدروس' },
+  { id: 'wellness', label: 'زاد الصحة' },
+  { id: 'tasbeeh', label: 'السبحة' },
+];
+
+const ALL_MOBILE_NAV: { id: ActiveTab; label: string }[] = [
+  { id: 'home', label: 'الرئيسية' },
+  { id: 'mushaf', label: 'المصحف الشريف' },
+  { id: 'recitations', label: 'التلاوات الصوتية' },
+  { id: 'lessons', label: 'الدروس والشروحات' },
+  { id: 'library', label: 'المكتبة والملفات' },
+  { id: 'wellness', label: 'الصحة والمشروبات النبوية' },
+  { id: 'tasbeeh', label: 'السبحة وحصن المسلم' },
+  { id: 'prayers', label: 'مواقيت الصلاة والقبلة' },
+  { id: 'community', label: 'الخواطر والمجتمع' },
+  { id: 'account', label: 'حسابي والختمة' },
+];
+
+export const Header: React.FC<HeaderProps> = ({
+  activeTab,
+  onNavigate,
+  darkMode,
+  onToggleDarkMode,
+}) => {
+  const { user, signingIn, signInWithGoogle } = useAuth();
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const handleNav = (tab: ActiveTab) => {
+    onNavigate(tab);
+    setMobileOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4]/95 dark:bg-[#101714]/95 backdrop-blur-sm">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-8">
+        {/* Zone 1: Single wordmark */}
+        <button
+          type="button"
+          onClick={() => handleNav('home')}
+          className="font-serif-ar text-2xl font-bold text-[#144535] dark:text-[#F2EFE9] tracking-tight whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#144535] rounded"
+        >
+          مشكاة
+        </button>
+
+        {/* Zone 2: 5 concise single-line links */}
+        <nav
+          aria-label="التنقل الرئيسي"
+          className="hidden md:flex items-center gap-7 text-sm font-medium text-[#5C615B] dark:text-[#A9B1A9]"
+        >
+          {PRIMARY_NAV.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNav(item.id)}
+                className={`relative py-1 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#144535] rounded ${
+                  isActive
+                    ? 'text-[#144535] dark:text-[#F2EFE9] font-semibold'
+                    : 'hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9]'
+                }`}
+              >
+                {item.label}
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-x-0 -bottom-[21px] h-[2px] bg-[#144535] dark:bg-[#C9A45C]"
+                  />
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Zone 3: 1 primary action (Account / Sign-in) + mobile menu toggle */}
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            type="button"
+            onClick={onToggleDarkMode}
+            aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+            className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors shrink-0"
+          >
+            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          {user ? (
+            <button
+              type="button"
+              onClick={() => handleNav('account')}
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+            >
+              <User className="w-3.5 h-3.5" />
+              حسابي
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => void signInWithGoogle()}
+              disabled={signingIn}
+              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
+            >
+              {signingIn ? 'جاري الدخول...' : 'تسجيل الدخول'}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-label={mobileOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
+            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Menu Drawer */}
+      {mobileOpen && (
+        <div className="md:hidden border-t border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4] dark:bg-[#101714] px-5 py-4 space-y-1">
+          {ALL_MOBILE_NAV.map((item) => {
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNav(item.id)}
+                className={`w-full text-right px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
+                  isActive
+                    ? 'bg-[#144535] text-white dark:bg-[#2E7D63]'
+                    : 'text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]'
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+          <div className="pt-3 mt-2 border-t border-[#E5DFD3] dark:border-[#28362F] flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={onToggleDarkMode}
+              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] bg-[#F3EFE6] dark:bg-[#1C2722]"
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+              {darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
+            </button>
+            {!user && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileOpen(false);
+                  void signInWithGoogle();
+                }}
+                className="flex-1 py-2 px-4 rounded-lg bg-[#144535] dark:bg-[#2E7D63] text-white text-xs font-medium"
+              >
+                تسجيل الدخول بحساب Google
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+    </header>
+  );
+};
