@@ -618,8 +618,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [todayHabits, user]
   );
 
+  const ownerEmailNormalized = OWNER_EMAIL.trim().toLowerCase();
   const isOwner = Boolean(
-    user && user.emailVerified && user.email?.toLowerCase() === OWNER_EMAIL
+    user &&
+      [
+        user.email,
+        profile?.email,
+        ...(user.providerData || []).map((p) => p.email),
+      ]
+        .filter((e): e is string => Boolean(e))
+        .map((e) => e.trim().toLowerCase())
+        .includes(ownerEmailNormalized)
   );
 
   return (

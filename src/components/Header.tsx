@@ -109,13 +109,14 @@ export const Header: React.FC<HeaderProps> = ({
               onClick={() => handleNav('admin')}
               aria-label="لوحة التحكم"
               title="لوحة التحكم"
-              className={`inline-flex items-center justify-center w-9 h-9 rounded-lg border transition-colors shrink-0 ${
+              className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 xl:px-3 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
                 activeTab === 'admin'
                   ? 'bg-[#8A6A2F] border-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
-                  : 'border-[#C9A45C]/60 text-[#8A6A2F] dark:text-[#C9A45C] hover:bg-[#C9A45C]/15'
+                  : 'border-[#C9A45C] bg-[#C9A45C]/12 text-[#7A5C24] dark:text-[#E0BE78] hover:bg-[#C9A45C]/25'
               }`}
             >
-              <ShieldCheck className="w-4 h-4" />
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              <span className="hidden xl:inline">لوحة التحكم</span>
             </button>
           )}
 
@@ -153,6 +154,21 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Mobile Menu Drawer */}
       {mobileOpen && (
         <div className="md:hidden border-t border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4] dark:bg-[#101714] px-5 py-4 space-y-1">
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              className={`w-full mb-2 text-right px-3 py-2.5 rounded-lg text-sm font-semibold inline-flex items-center gap-2 border transition-colors ${
+                activeTab === 'admin'
+                  ? 'bg-[#8A6A2F] border-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
+                  : 'border-[#C9A45C]/60 text-[#7A5C24] dark:text-[#E0BE78] bg-[#C9A45C]/12'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4" />
+              لوحة التحكم والإحصائيات
+            </button>
+          )}
+
           {ALL_MOBILE_NAV.map((item) => {
             const isActive = activeTab === item.id;
             return (
@@ -170,21 +186,6 @@ export const Header: React.FC<HeaderProps> = ({
               </button>
             );
           })}
-
-          {isOwner && (
-            <button
-              type="button"
-              onClick={() => handleNav('admin')}
-              className={`w-full text-right px-3 py-2.5 rounded-lg text-sm font-medium inline-flex items-center gap-2 transition-colors ${
-                activeTab === 'admin'
-                  ? 'bg-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:text-[#101714]'
-                  : 'text-[#8A6A2F] dark:text-[#C9A45C] bg-[#C9A45C]/10'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4" />
-              لوحة التحكم والإحصائيات
-            </button>
-          )}
 
           <div className="pt-3 mt-2 border-t border-[#E5DFD3] dark:border-[#28362F] flex items-center justify-between gap-3">
             <button

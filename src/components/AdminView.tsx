@@ -15,7 +15,7 @@ export const AdminView: React.FC<AdminViewProps> = ({
   onPreviewNotice,
   onNavigate,
 }) => {
-  const { user, isOwner, signingIn, signInWithGoogle } = useAuth();
+  const { user, isOwner, signingIn, signInWithGoogle, logOut } = useAuth();
 
   if (!user || !isOwner) {
     return (
@@ -29,11 +29,16 @@ export const AdminView: React.FC<AdminViewProps> = ({
           </h1>
           <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
             {user
-              ? 'هذا الحساب لا يملك صلاحية إدارة المحتوى أو عرض إحصائيات الأعضاء.'
+              ? 'هذا الحساب لا يملك صلاحية إدارة المحتوى أو عرض إحصائيات الأعضاء. تأكد من تسجيل الدخول بحساب المالك المعتمد.'
               : 'يرجى تسجيل الدخول بحساب مالك المنصة للوصول إلى لوحة التحكم وإدارة المحتوى والإحصائيات.'}
           </p>
+          {user?.email && (
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+              الحساب الحالي: <span dir="ltr" className="font-medium text-[#1B1E1C] dark:text-[#F2EFE9]">{user.email}</span>
+            </p>
+          )}
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
-            {!user && (
+            {!user ? (
               <button
                 type="button"
                 disabled={signingIn}
@@ -41,6 +46,14 @@ export const AdminView: React.FC<AdminViewProps> = ({
                 className="px-6 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium disabled:opacity-60"
               >
                 {signingIn ? 'جاري الدخول...' : 'تسجيل الدخول بحساب Google'}
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void logOut()}
+                className="px-6 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
+              >
+                تبديل الحساب
               </button>
             )}
             <button
@@ -58,7 +71,12 @@ export const AdminView: React.FC<AdminViewProps> = ({
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28">
+    <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28 space-y-5">
+      {!user.emailVerified && (
+        <div className="rounded-xl border border-amber-300/70 dark:border-amber-700/60 bg-amber-50 dark:bg-amber-950/30 px-4 py-3 text-xs leading-relaxed text-amber-900 dark:text-amber-200">
+          تم التعرف على حساب المالك (<span dir="ltr">{user.email}</span>)، لكن البريد الإلكتروني غير موثّق حالياً لدى مزوّد الدخول، لذلك قد ترفض قاعدة البيانات بعض عمليات الحفظ والنشر حتى يتم توثيق البريد.
+        </div>
+      )}
       <OwnerDashboard
         initialTab={initialTab}
         standalone

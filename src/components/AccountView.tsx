@@ -110,7 +110,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
         <div>
           <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
             {isOwner ? 'حساب المالك · لوحة التحكم الكاملة · ' : ''}
-            {profile?.email || user.email}
+            <span dir="ltr">{profile?.email || user.email}</span>
           </p>
           <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
             أهلاً، {profile?.displayName || user.displayName || 'مستخدم مشكاة'}
