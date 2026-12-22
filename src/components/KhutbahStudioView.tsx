@@ -13,6 +13,7 @@ import {
   Globe,
   Image as ImageIcon,
   Info,
+  Lightbulb,
   Loader2,
   MessageSquare,
   Mic,
@@ -23,11 +24,13 @@ import {
   RotateCcw,
   ScrollText,
   SearchCheck,
+  Share2,
   ShieldAlert,
   Sparkles,
   Square,
   Trash2,
   Undo2,
+  Volume2,
   Wand2,
   X,
   Zap,
@@ -35,8 +38,10 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { downloadKhutbahHtml, formatKhutbahPlainText } from '../lib/downloadHelper';
 import {
+  base64AudioToBlobUrl,
   blobToBase64,
   getBestAudioMimeType,
+  getMicErrorMessage,
   postKhutbahApi,
   prepareAttachmentFiles,
 } from '../lib/khutbahMedia';
@@ -175,6 +180,25 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
   const [copiedOutline, setCopiedOutline] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
+  // AI Title Ideas state
+  const [ideasLoading, setIdeasLoading] = useState(false);
+  const [aiIdeas, setAiIdeas] = useState<{ title: string; angle: string; keyEvidence: string }[]>([]);
+  const [ideasError, setIdeasError] = useState<string | null>(null);
+
+  // AI TTS Voice Reader state
+  const [ttsSegment, setTtsSegment] = useState<'first' | 'second' | 'dua'>('first');
+  const [ttsVoice, setTtsVoice] = useState<'Charon' | 'Kore' | 'Puck'>('Charon');
+  const [ttsLoading, setTtsLoading] = useState(false);
+  const [ttsAudioUrl, setTtsAudioUrl] = useState<string | null>(null);
+  const [ttsTruncated, setTtsTruncated] = useState(false);
+  const [ttsError, setTtsError] = useState<string | null>(null);
+
+  // Social Post Card state
+  const [socialLoading, setSocialLoading] = useState(false);
+  const [socialPost, setSocialPost] = useState<{ text: string; hashtags: string[] } | null>(null);
+  const [socialCopied, setSocialCopied] = useState(false);
+  const [socialError, setSocialError] = useState<string | null>(null);
+
   const [currentKhutbah, setCurrentKhutbah] = useState<KhutbahDocument | null>(null);
   const [savedList, setSavedList] = useState<KhutbahDocument[]>(() => {
     try {
@@ -231,6 +255,23 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
       active = false;
     };
   }, []);
+
+  // Revoke previous TTS audio blob URL on change/unmount
+  useEffect(() => {
+    return () => {
+      if (ttsAudioUrl) URL.revokeObjectURL(ttsAudioUrl);
+    };
+  }, [ttsAudioUrl]);
+
+  // Reset per-sermon generated audio/social post when sermon switches
+  const currentKhutbahId = currentKhutbah?.id;
+  useEffect(() => {
+    setTtsAudioUrl(null);
+    setTtsTruncated(false);
+    setTtsError(null);
+    setSocialPost(null);
+    setSocialError(null);
+  }, [currentKhutbahId]);
 
   // Minbar live elapsed timer
   useEffect(() => {
@@ -349,8 +390,129 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
       topicRecorderRef.current = recorder;
       recorder.start();
       setTopicRecording(true);
+    } catch (err) {
+      setError(getMicErrorMessage(err));
+    }
+  };
+
+  const handleSuggestIdeas = async () => {
+    if (ideasLoading) return;
+    setIdeasError(null);
+    setIdeasLoading(true);
+    try {
+      const res = await postKhutbahApi<{
+        ideas?: { title: string; angle: string; keyEvidence: string }[];
+      }>('/api/khutbah/assist', {
+        mode: 'ideas',
+        monthFocus,
+        occasion,
+        tone,
+        hint: topic.trim(),
+      });
+      if (!res.ok || !res.data?.ideas?.length) {
+        setIdeasError(res.error || 'تعذّر اقتراح عناوين حالياً.');
+        return;
+      }
+      setAiIdeas(res.data.ideas);
     } catch {
-      setError('تعذّر الوصول للميكروفون. يرجى منح إذن التسجيل للمتصفح.');
+      setIdeasError('تعذّر الاتصال بخدمة اقتراح العناوين.');
+    } finally {
+      setIdeasLoading(false);
+    }
+  };
+
+  const handleListenKhutbah = async () => {
+    if (!currentKhutbah || ttsLoading) return;
+    setTtsError(null);
+    setTtsLoading(true);
+
+    let segmentText = '';
+    if (ttsSegment === 'first') {
+      segmentText = [
+        currentKhutbah.openingPraise,
+        ...currentKhutbah.firstKhutbah,
+      ]
+        .filter(Boolean)
+        .join('. ');
+    } else if (ttsSegment === 'second') {
+      segmentText = currentKhutbah.secondKhutbah.filter(Boolean).join('. ');
+    } else {
+      segmentText = [currentKhutbah.closingDua, currentKhutbah.companionDua]
+        .filter(Boolean)
+        .join('. ');
+    }
+
+    try {
+      const res = await postKhutbahApi<{
+        audioBase64?: string;
+        mimeType?: string;
+        truncated?: boolean;
+      }>('/api/khutbah/speak', {
+        text: segmentText,
+        voice: ttsVoice,
+        style:
+          ttsSegment === 'dua'
+            ? 'دعاء عربي خاشع بصوت دافئ هادئ مطمئن متأنٍ'
+            : 'خطيب عربي فصيح بصوت هادئ وقور واضح المخارج متمهل الإلقاء',
+      });
+      if (!res.ok || !res.data?.audioBase64) {
+        setTtsError(res.error || 'تعذّر تجهيز الصوت الآن.');
+        return;
+      }
+      const nextUrl = base64AudioToBlobUrl(res.data.audioBase64, res.data.mimeType || 'audio/wav');
+      setTtsAudioUrl(nextUrl);
+      setTtsTruncated(Boolean(res.data.truncated));
+    } catch {
+      setTtsError('تعذّر الاتصال بخدمة القراءة الصوتية.');
+    } finally {
+      setTtsLoading(false);
+    }
+  };
+
+  const handleGenerateSocialPost = async () => {
+    if (!currentKhutbah || socialLoading) return;
+    setSocialError(null);
+    setSocialLoading(true);
+    try {
+      const res = await postKhutbahApi<{ postText?: string; hashtags?: string[] }>(
+        '/api/khutbah/assist',
+        {
+          mode: 'social_card',
+          title: currentKhutbah.title,
+          subtitle: currentKhutbah.subtitle,
+          occasion: currentKhutbah.occasion,
+          openingAyahText: currentKhutbah.openingAyah?.text || '',
+          openingAyahRef: currentKhutbah.openingAyah?.reference || '',
+          outline: currentKhutbah.outline || [],
+          companionDua: currentKhutbah.companionDua || '',
+        }
+      );
+      if (!res.ok || !res.data?.postText) {
+        setSocialError(res.error || 'تعذّر تجهيز المنشور الآن.');
+        return;
+      }
+      setSocialPost({
+        text: res.data.postText,
+        hashtags: res.data.hashtags || [],
+      });
+    } catch {
+      setSocialError('تعذّر الاتصال بخدمة تجهيز المنشور.');
+    } finally {
+      setSocialLoading(false);
+    }
+  };
+
+  const handleCopySocialPost = async () => {
+    if (!socialPost) return;
+    const hashLine = socialPost.hashtags.length
+      ? `\n\n${socialPost.hashtags.map((h) => `#${h.replace(/\s+/g, '_')}`).join(' ')}`
+      : '';
+    try {
+      await navigator.clipboard.writeText(`${socialPost.text}${hashLine}`);
+      setSocialCopied(true);
+      window.setTimeout(() => setSocialCopied(false), 1800);
+    } catch {
+      // ignore clipboard errors
     }
   };
 
@@ -710,29 +872,44 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
               </div>
 
               <div>
-                <div className="flex items-center justify-between gap-2 mb-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <label className="block text-xs font-semibold text-[#1B1E1C] dark:text-[#F2EFE9]">
                     عنوان أو موضوع الخطبة (أو ارفع ملفاً/صورة بالأسفل)
                   </label>
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleTopicDictation()}
-                    disabled={topicTranscribing}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
-                      topicRecording
-                        ? 'bg-red-600 border-red-600 text-white animate-pulse'
-                        : 'bg-[#FAF7F0] dark:bg-[#121B17] border-[#D8D0C1] dark:border-[#2F4038] text-[#144535] dark:text-[#C9A45C]'
-                    }`}
-                  >
-                    {topicTranscribing ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : topicRecording ? (
-                      <Square className="w-3 h-3 fill-current" />
-                    ) : (
-                      <Mic className="w-3 h-3" />
-                    )}
-                    {topicTranscribing ? 'تفريغ...' : topicRecording ? 'إيقاف' : 'إملاء صوتي'}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleSuggestIdeas()}
+                      disabled={ideasLoading}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold border border-[#C9A45C]/65 bg-[#FBF6EA] dark:bg-[#1D1910] text-[#7A5C24] dark:text-[#E4C98B] hover:border-[#8A6A2F] transition-colors disabled:opacity-60"
+                    >
+                      {ideasLoading ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : (
+                        <Lightbulb className="w-3 h-3" />
+                      )}
+                      {ideasLoading ? 'جاري الاقتراح...' : 'اقترح 5 عناوين ذكية'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleTopicDictation()}
+                      disabled={topicTranscribing}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                        topicRecording
+                          ? 'bg-red-600 border-red-600 text-white animate-pulse'
+                          : 'bg-[#FAF7F0] dark:bg-[#121B17] border-[#D8D0C1] dark:border-[#2F4038] text-[#144535] dark:text-[#C9A45C]'
+                      }`}
+                    >
+                      {topicTranscribing ? (
+                        <Loader2 className="w-3 h-3 animate-spin" />
+                      ) : topicRecording ? (
+                        <Square className="w-3 h-3 fill-current" />
+                      ) : (
+                        <Mic className="w-3 h-3" />
+                      )}
+                      {topicTranscribing ? 'تفريغ...' : topicRecording ? 'إيقاف' : 'إملاء صوتي'}
+                    </button>
+                  </div>
                 </div>
                 <input
                   type="text"
@@ -742,6 +919,51 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                   placeholder="مثال: فضل شهر شعبان والاستعداد القلبي لرمضان"
                   className="w-full px-4 py-3 text-sm rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/35"
                 />
+                {ideasError && (
+                  <p className="mt-2 text-[11px] text-red-700 dark:text-red-300">{ideasError}</p>
+                )}
+                {aiIdeas.length > 0 && (
+                  <div className="mt-3 rounded-xl border border-[#C9A45C]/45 bg-[#FBF7EE] dark:bg-[#151812] p-3.5 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-[#7A5C24] dark:text-[#E4C98B] inline-flex items-center gap-1">
+                        <Lightbulb className="w-3.5 h-3.5" />
+                        اختر أحد العناوين المقترحة بالذكاء الاصطناعي:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setAiIdeas([])}
+                        className="text-[#5C615B] hover:text-[#1B1E1C] dark:hover:text-white"
+                        aria-label="إغلاق الاقتراحات"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-2">
+                      {aiIdeas.map((idea, idx) => (
+                        <button
+                          key={idx}
+                          type="button"
+                          onClick={() => {
+                            setTopic(idea.title);
+                            setExtraNotes(`التركيز على: ${idea.angle}${idea.keyEvidence ? ` — الدليل المقترح: ${idea.keyEvidence}` : ''}`);
+                            setAiIdeas([]);
+                          }}
+                          className="text-right p-2.5 rounded-lg border border-[#E5DFD3] dark:border-[#2C362D] bg-white dark:bg-[#17211C] hover:border-[#144535] dark:hover:border-[#C9A45C] transition-colors space-y-0.5"
+                        >
+                          <p className="text-xs font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                            {idea.title}
+                          </p>
+                          <p className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">{idea.angle}</p>
+                          {idea.keyEvidence && (
+                            <p className="text-[10px] text-[#144535] dark:text-[#84C9AF]">
+                              المفتاح: {idea.keyEvidence}
+                            </p>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -1160,6 +1382,19 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={socialLoading}
+                      onClick={() => void handleGenerateSocialPost()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#C9A45C]/65 bg-[#FBF6EA] dark:bg-[#1D1910] text-[#7A5C24] dark:text-[#E4C98B] text-xs font-semibold disabled:opacity-60"
+                    >
+                      {socialLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" />
+                      )}
+                      منشور للمشاركة
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => window.print()}
                       className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-xs text-[#5C615B] dark:text-[#A9B1A9]"
                       title="طباعة"
@@ -1214,6 +1449,131 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* AI Voice Reader (WAV TTS) */}
+                <div className="pt-4 border-t border-[#E5DFD3] dark:border-[#24322B] space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-semibold text-[#144535] dark:text-[#84C9AF] inline-flex items-center gap-1.5 ml-1">
+                      <Volume2 className="w-3.5 h-3.5" />
+                      استمع للخطبة بصوت AI للتدريب على الإلقاء:
+                    </span>
+                    <select
+                      value={ttsSegment}
+                      onChange={(e) => setTtsSegment(e.target.value as 'first' | 'second' | 'dua')}
+                      className="px-2.5 py-1.5 text-[11px] rounded-lg border border-[#D8D0C1] dark:border-[#2C3E36] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+                    >
+                      <option value="first">المقدمة والخطبة الأولى</option>
+                      <option value="second">الخطبة الثانية</option>
+                      <option value="dua">الدعاء الجامع</option>
+                    </select>
+                    <select
+                      value={ttsVoice}
+                      onChange={(e) => setTtsVoice(e.target.value as 'Charon' | 'Kore' | 'Puck')}
+                      className="px-2.5 py-1.5 text-[11px] rounded-lg border border-[#D8D0C1] dark:border-[#2C3E36] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+                    >
+                      <option value="Charon">نبرة وقورة رصينة</option>
+                      <option value="Puck">نبرة خطابية واضحة</option>
+                      <option value="Kore">نبرة هادئة رقيقة</option>
+                    </select>
+                    <button
+                      type="button"
+                      disabled={ttsLoading}
+                      onClick={() => void handleListenKhutbah()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-[11px] font-semibold disabled:opacity-60"
+                    >
+                      {ttsLoading ? (
+                        <>
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          جاري توليد الصوت...
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5" />
+                          تشغيل بصوت الذكاء الاصطناعي
+                        </>
+                      )}
+                    </button>
+                  </div>
+                  {ttsError && (
+                    <p className="text-[11px] text-red-700 dark:text-red-300">{ttsError}</p>
+                  )}
+                  {ttsAudioUrl && (
+                    <div className="rounded-xl border border-[#D8D0C1] dark:border-[#2C3E36] bg-white dark:bg-[#17211C] p-3 flex flex-col sm:flex-row sm:items-center gap-3">
+                      <audio controls src={ttsAudioUrl} className="w-full h-9" />
+                      <a
+                        href={ttsAudioUrl}
+                        download={`${currentKhutbah.title.slice(0, 24)}-${ttsSegment}.wav`}
+                        className="inline-flex items-center justify-center gap-1 px-3 py-1.5 rounded-lg border border-[#D8D0C1] dark:border-[#2C3E36] text-[11px] font-medium text-[#144535] dark:text-[#C9A45C] whitespace-nowrap shrink-0"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        حفظ WAV
+                      </a>
+                    </div>
+                  )}
+                  {ttsAudioUrl && ttsTruncated && (
+                    <p className="text-[10px] text-[#5C615B] dark:text-[#A9B1A9]">
+                      تم توليد أول جزء من الفقرة لتسريع التشغيل وضمان أفضل جودة صوتية.
+                    </p>
+                  )}
+                </div>
+
+                {/* Social Post Preview Card */}
+                {socialError && (
+                  <p className="text-[11px] text-red-700 dark:text-red-300">{socialError}</p>
+                )}
+                {socialPost && (
+                  <div className="rounded-xl border border-[#C9A45C]/65 bg-white dark:bg-[#17211C] p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-xs font-bold text-[#7A5C24] dark:text-[#E4C98B] inline-flex items-center gap-1.5">
+                        <Share2 className="w-3.5 h-3.5" />
+                        منشور جاهز للمشاركة على واتساب وفيسبوك
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => setSocialPost(null)}
+                        className="text-[#5C615B] hover:text-[#1B1E1C] dark:hover:text-white"
+                        aria-label="إغلاق المنشور"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <p className="text-xs sm:text-sm whitespace-pre-line leading-relaxed text-[#1B1E1C] dark:text-[#EDE9E0] bg-[#FAF7F0] dark:bg-[#101714] rounded-lg p-3.5 border border-[#EFEAE0] dark:border-[#24322B]">
+                      {socialPost.text}
+                      {socialPost.hashtags.length > 0 && (
+                        <>
+                          {'\n\n'}
+                          <span className="text-[#144535] dark:text-[#84C9AF]">
+                            {socialPost.hashtags.map((h) => `#${h.replace(/\s+/g, '_')}`).join(' ')}
+                          </span>
+                        </>
+                      )}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void handleCopySocialPost()}
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#144535] dark:bg-[#2E7D63] text-white text-xs font-semibold"
+                      >
+                        {socialCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                        {socialCopied ? 'تم نسخ المنشور' : 'نسخ المنشور'}
+                      </button>
+                      <a
+                        href={`https://wa.me/?text=${encodeURIComponent(
+                          socialPost.text +
+                            (socialPost.hashtags.length
+                              ? `\n\n${socialPost.hashtags.map((h) => `#${h.replace(/\s+/g, '_')}`).join(' ')}`
+                              : '')
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#144535]/35 dark:border-[#2E7D63] text-[#144535] dark:text-[#84C9AF] text-xs font-semibold"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        مشاركة عبر واتساب
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Sermon Body */}

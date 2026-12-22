@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  AudioLines,
   CheckCircle2,
   FileText,
   Image as ImageIcon,
@@ -16,8 +17,10 @@ import { KhutbahAttachment, KhutbahChatMessage, KhutbahDocument } from '../types
 import {
   blobToBase64,
   getBestAudioMimeType,
+  getMicErrorMessage,
   postKhutbahApi,
   prepareAttachmentFiles,
+  prepareAudioUpload,
 } from '../lib/khutbahMedia';
 
 interface KhutbahChatPanelProps {
@@ -67,6 +70,7 @@ export const KhutbahChatPanel: React.FC<KhutbahChatPanelProps> = ({
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const audioInputRef = useRef<HTMLInputElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -85,6 +89,37 @@ export const KhutbahChatPanel: React.FC<KhutbahChatPanelProps> = ({
     if (fileErr) setError(fileErr);
     if (items.length > 0) setAttachments((prev) => [...prev, ...items].slice(0, 3));
     if (fileInputRef.current) fileInputRef.current.value = '';
+  };
+
+  const handleAudioFileSelected = async (fileList: FileList | null) => {
+    const file = fileList?.[0];
+    if (audioInputRef.current) audioInputRef.current.value = '';
+    if (!file) return;
+
+    setError(null);
+    const prepared = await prepareAudioUpload(file);
+    if (!prepared.ok) {
+      setError(prepared.error);
+      return;
+    }
+
+    setTranscribing(true);
+    try {
+      const res = await postKhutbahApi<{ transcript?: string }>('/api/khutbah/transcribe', {
+        dataBase64: prepared.dataBase64,
+        mimeType: prepared.mimeType,
+      });
+      if (!res.ok || !res.data?.transcript) {
+        setError(res.error || 'تعذّر تفريغ الملف الصوتي.');
+        return;
+      }
+      setLastWasVoice(true);
+      await handleSend({ overrideText: res.data.transcript, fromVoice: true });
+    } catch {
+      setError('تعذّر إرسال الملف الصوتي للتفريغ.');
+    } finally {
+      setTranscribing(false);
+    }
   };
 
   const handleSend = async (opts?: {
@@ -226,8 +261,8 @@ export const KhutbahChatPanel: React.FC<KhutbahChatPanelProps> = ({
       recorderRef.current = recorder;
       recorder.start();
       setRecording(true);
-    } catch {
-      setError('تعذّر الوصول إلى الميكروفون. يرجى السماح بصلاحية الميكروفون من المتصفح.');
+    } catch (err) {
+      setError(getMicErrorMessage(err));
     }
   };
 
@@ -408,15 +443,32 @@ export const KhutbahChatPanel: React.FC<KhutbahChatPanelProps> = ({
           onChange={(e) => void handleFilesSelected(e.target.files)}
           className="hidden"
         />
+        <input
+          ref={audioInputRef}
+          type="file"
+          accept="audio/*,.mp3,.m4a,.wav,.ogg,.webm"
+          onChange={(e) => void handleAudioFileSelected(e.target.files)}
+          className="hidden"
+        />
 
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={sending || transcribing}
+          disabled={sending || transcribing || recording}
           title="إرفاق صورة خطبة أو ملف PDF أو نصي"
           className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FAF7F0] dark:bg-[#121B17] text-[#144535] dark:text-[#C9A45C] hover:border-[#144535] shrink-0 disabled:opacity-50"
         >
           <Paperclip className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => audioInputRef.current?.click()}
+          disabled={sending || transcribing || recording}
+          title="رفع ملف صوتي جاهز لتفريغه وتعديل الخطبة به"
+          className="inline-flex items-center justify-center w-10 h-10 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FAF7F0] dark:bg-[#121B17] text-[#8A6A2F] dark:text-[#E4C98B] hover:border-[#144535] shrink-0 disabled:opacity-50"
+        >
+          <AudioLines className="w-4 h-4" />
         </button>
 
         <button

@@ -4,11 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  assistAiCore,
   chatKhutbahCore,
   checkRateLimitByKey,
   generateKhutbahCore,
   isGeminiConfigured,
   refineKhutbahCore,
+  speakTextCore,
   transcribeAudioCore,
   verifyHadithCore,
 } from './api/_lib/khutbahCore.ts';
@@ -111,6 +113,36 @@ async function startServer() {
       return;
     }
     const result = await transcribeAudioCore((req.body || {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.data);
+  });
+
+  app.post('/api/khutbah/speak', async (req: Request, res: Response) => {
+    if (!checkRateLimitByKey(`tts:${getClientIp(req)}`, 14)) {
+      res.status(429).json({
+        error: 'وصلت للحد المسموح من طلبات القراءة الصوتية في الدقيقة. يرجى الانتظار قليلاً.',
+      });
+      return;
+    }
+    const result = await speakTextCore((req.body || {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.data);
+  });
+
+  app.post('/api/khutbah/assist', async (req: Request, res: Response) => {
+    if (!checkRateLimitByKey(`ast:${getClientIp(req)}`, 24)) {
+      res.status(429).json({
+        error: 'وصلت للحد المسموح من طلبات المساعد الذكي في الدقيقة. يرجى الانتظار قليلاً.',
+      });
+      return;
+    }
+    const result = await assistAiCore((req.body || {}) as Record<string, unknown>);
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;

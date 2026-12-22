@@ -1189,3 +1189,353 @@ export async function chatKhutbahCore(
     return { ok: false, status: mapped.status, error: mapped.message };
   }
 }
+
+const ALLOWED_TTS_VOICES = new Set(['Charon', 'Kore', 'Puck', 'Fenrir', 'Zephyr']);
+
+function trimAtBoundary(input: string, maxChars: number): { text: string; truncated: boolean } {
+  const cleaned = input.replace(/\s+/g, ' ').trim();
+  if (cleaned.length <= maxChars) return { text: cleaned, truncated: false };
+  const slice = cleaned.slice(0, maxChars);
+  const candidates = [
+    slice.lastIndexOf('.'),
+    slice.lastIndexOf('۔'),
+    slice.lastIndexOf('؛'),
+    slice.lastIndexOf('!'),
+    slice.lastIndexOf('؟'),
+    slice.lastIndexOf('،'),
+    slice.lastIndexOf(' '),
+  ];
+  const cut = candidates.find((idx) => idx > maxChars * 0.65) ?? maxChars;
+  return { text: slice.slice(0, cut).trim(), truncated: true };
+}
+
+export async function speakTextCore(
+  rawBody: Record<string, unknown>
+): Promise<CoreResult<{ audioBase64: string; mimeType: string; truncated: boolean }>> {
+  const audioAi = getAudioGeminiClient();
+  if (!audioAi) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'خدمة القراءة الصوتية بالذكاء الاصطناعي غير مفعّلة بعد. يرجى إضافة GEMINI_API_KEY في إعدادات Vercel أو لوحة Settings > Secrets.',
+    };
+  }
+
+  const rawText = typeof rawBody.text === 'string' ? rawBody.text.trim() : '';
+  if (rawText.length < 4) {
+    return { ok: false, status: 400, error: 'لا يوجد نص كافٍ للقراءة الصوتية.' };
+  }
+
+  // Keep under Vercel's 4.5MB response payload limit (~950 chars ≈ 40-55s WAV).
+  const { text, truncated } = trimAtBoundary(rawText, 950);
+  const requestedVoice = typeof rawBody.voice === 'string' ? rawBody.voice.trim() : 'Charon';
+  const voice = ALLOWED_TTS_VOICES.has(requestedVoice) ? requestedVoice : 'Charon';
+  const rawStyle =
+    typeof rawBody.style === 'string' && rawBody.style.trim()
+      ? rawBody.style.trim().slice(0, 140)
+      : 'خطيب عربي فصيح بصوت هادئ وقور واضح المخارج متمهل الإلقاء';
+
+  try {
+    const interaction = await audioAi.interactions.create({
+      model: 'gemini-3.8-flash-lite-tts',
+      input: [
+        {
+          type: 'text',
+          text,
+          annotations: [
+            {
+              type: 'speech_metadata',
+              style: rawStyle,
+            },
+          ],
+        },
+      ],
+      response_format: { type: 'audio' },
+      generation_config: {
+        speech_config: [{ voice }],
+      },
+      store: false,
+    });
+
+    const audioObj = (interaction as { output_audio?: { data?: string; mime_type?: string } })?.output_audio;
+    const audioBase64 = typeof audioObj?.data === 'string' ? audioObj.data : '';
+    if (!audioBase64) {
+      return {
+        ok: false,
+        status: 502,
+        error: 'لم يصل صوت من خدمة القراءة الذكية. يرجى المحاولة مرة أخرى.',
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        audioBase64,
+        mimeType: 'audio/wav',
+        truncated,
+      },
+    };
+  } catch (err) {
+    console.error('Khutbah TTS error:', err);
+    const mapped = mapGeminiError(err);
+    return { ok: false, status: mapped.status, error: mapped.message };
+  }
+}
+
+const IDEAS_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    ideas: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'عنوان خطبة بليغ وجذاب من 4 إلى 9 كلمات' },
+          angle: { type: 'string', description: 'الفكرة المحورية للخطبة في جملة واضحة' },
+          keyEvidence: { type: 'string', description: 'آية قرآنية أو حديث صحيح مخرّج يصلح مفتاحاً للخطبة' },
+        },
+        required: ['title', 'angle', 'keyEvidence'],
+      },
+    },
+  },
+  required: ['ideas'],
+};
+
+const REFLECTION_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    simpleMeaning: { type: 'string', description: 'معنى ميسّر للآية في جملتين دافئتين واضحتين' },
+    eloquenceNote: { type: 'string', description: 'لطيفة بيانية أو تدبّرية لطيفة من الآية' },
+    actionStep: { type: 'string', description: 'خطوة عملية يومية بسيطة يطبقها المسلم اليوم' },
+    shortDua: { type: 'string', description: 'دعاء قصير مؤثر مستلهم من روح الآية' },
+  },
+  required: ['simpleMeaning', 'eloquenceNote', 'actionStep', 'shortDua'],
+};
+
+const SOCIAL_CARD_JSON_SCHEMA = {
+  type: 'object',
+  properties: {
+    postText: {
+      type: 'string',
+      description: 'منشور عربي أنيق ومنسّق جاهز للنسخ والمشاركة على واتساب وفيسبوك دون استخدام Markdown نجوم كثيرة',
+    },
+    hashtags: {
+      type: 'array',
+      items: { type: 'string' },
+    },
+  },
+  required: ['postText', 'hashtags'],
+};
+
+export interface KhutbahIdeaItem {
+  title: string;
+  angle: string;
+  keyEvidence: string;
+}
+
+export interface AyahReflectionItem {
+  simpleMeaning: string;
+  eloquenceNote: string;
+  actionStep: string;
+  shortDua: string;
+}
+
+export async function assistAiCore(
+  rawBody: Record<string, unknown>
+): Promise<
+  CoreResult<{
+    mode: 'ideas' | 'reflection' | 'social_card';
+    ideas?: KhutbahIdeaItem[];
+    reflection?: AyahReflectionItem;
+    postText?: string;
+    hashtags?: string[];
+  }>
+> {
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'خدمات الذكاء الاصطناعي غير مفعّلة بعد على الخادم. يرجى إضافة GEMINI_API_KEY في إعدادات Vercel أو لوحة Settings > Secrets.',
+    };
+  }
+
+  const mode =
+    rawBody.mode === 'reflection' || rawBody.mode === 'social_card' ? rawBody.mode : 'ideas';
+
+  try {
+    if (mode === 'ideas') {
+      const monthKey = typeof rawBody.monthFocus === 'string' ? rawBody.monthFocus : 'general';
+      const occasionKey = typeof rawBody.occasion === 'string' ? rawBody.occasion : 'friday';
+      const toneKey = typeof rawBody.tone === 'string' ? rawBody.tone : 'classic';
+      const hint = typeof rawBody.hint === 'string' ? rawBody.hint.trim().slice(0, 220) : '';
+
+      const prompt = [
+        `اقترح 5 عناوين خطب مبتكرة ومؤثرة وموثّقة شرعياً باللغة العربية الفصيحة.`,
+        `الموسم: ${MONTHS[monthKey] || MONTHS.general}.`,
+        `المناسبة: ${OCCASIONS[occasionKey] || OCCASIONS.friday}.`,
+        `الأسلوب: ${TONES[toneKey] || TONES.classic}.`,
+        hint ? `اهتمام الخطيب أو تلميحه: ${hint}.` : '',
+        'تجنب الأحاديث الضعيفة أو الموضوعة في keyEvidence، واذكر فقط آية قرآنية ثابتة أو حديثاً صحيحاً مخرّجاً في الصحيحين أو السنن المعتبرة.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const interaction = await runInteractionWithRetry(ai, {
+        model: 'gemini-helium',
+        system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
+        input: prompt,
+        store: false,
+        generation_config: { thinking_level: 'minimal' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: IDEAS_JSON_SCHEMA,
+        },
+      });
+
+      const parsed = safeParseJsonObject(((interaction as { output_text?: string })?.output_text || '').trim());
+      const rawIdeas = Array.isArray(parsed?.ideas) ? parsed.ideas : [];
+      const ideas: KhutbahIdeaItem[] = rawIdeas
+        .filter((it): it is Record<string, unknown> => Boolean(it) && typeof it === 'object')
+        .map((it) => ({
+          title: typeof it.title === 'string' ? it.title.trim() : '',
+          angle: typeof it.angle === 'string' ? it.angle.trim() : '',
+          keyEvidence: typeof it.keyEvidence === 'string' ? it.keyEvidence.trim() : '',
+        }))
+        .filter((it) => it.title.length > 0)
+        .slice(0, 5);
+
+      if (ideas.length === 0) {
+        return { ok: false, status: 502, error: 'تعذّر توليد العناوين حالياً. يرجى المحاولة مجدداً.' };
+      }
+      return { ok: true, status: 200, data: { mode: 'ideas', ideas } };
+    }
+
+    if (mode === 'reflection') {
+      const verseText = typeof rawBody.verseText === 'string' ? rawBody.verseText.trim().slice(0, 600) : '';
+      const surahName = typeof rawBody.surahName === 'string' ? rawBody.surahName.trim().slice(0, 80) : '';
+      const ayahNumber = Number(rawBody.ayahNumber) || 0;
+      if (!verseText) {
+        return { ok: false, status: 400, error: 'لم يُحدَّد نص الآية للتدبر.' };
+      }
+
+      const prompt = [
+        `قدّم بطاقة تدبّر قرآنية هادئة وموثّقة منضبطة بفهم أهل التفسير المعتبرين (كالسعدي وابن كثير والطبري) للآية التالية:`,
+        `﴿ ${verseText} ﴾`,
+        surahName ? `السورة: ${surahName}${ayahNumber ? ` · الآية ${ayahNumber}` : ''}` : '',
+        'اكتب بلغة عربية رقيقة واضحة تمسّ القلب دون تكلف أو إطالة.',
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const interaction = await runInteractionWithRetry(ai, {
+        model: 'gemini-helium',
+        system_instruction:
+          'أنت مفسّر ومدبّر قرآني منضبط بكتب التفسير المعتمدة كالسعدي وابن كثير، تجعل القرآن قريباً من القلوب بأسلوب هادئ أمين دون أي تحريف أو مبالغة.',
+        input: prompt,
+        store: false,
+        generation_config: { thinking_level: 'minimal' },
+        response_format: {
+          type: 'text',
+          mime_type: 'application/json',
+          schema: REFLECTION_JSON_SCHEMA,
+        },
+      });
+
+      const parsed = safeParseJsonObject(((interaction as { output_text?: string })?.output_text || '').trim());
+      if (!parsed) {
+        return { ok: false, status: 502, error: 'تعذّر تجهيز بطاقة التدبر الآن. حاول مرة أخرى.' };
+      }
+
+      const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          mode: 'reflection',
+          reflection: {
+            simpleMeaning: str(parsed.simpleMeaning),
+            eloquenceNote: str(parsed.eloquenceNote),
+            actionStep: str(parsed.actionStep),
+            shortDua: str(parsed.shortDua),
+          },
+        },
+      };
+    }
+
+    // mode === 'social_card'
+    const title = typeof rawBody.title === 'string' ? rawBody.title.trim().slice(0, 200) : '';
+    const subtitle = typeof rawBody.subtitle === 'string' ? rawBody.subtitle.trim().slice(0, 300) : '';
+    const occasion = typeof rawBody.occasion === 'string' ? rawBody.occasion.trim().slice(0, 80) : '';
+    const openingAyahText =
+      typeof rawBody.openingAyahText === 'string' ? rawBody.openingAyahText.trim().slice(0, 400) : '';
+    const openingAyahRef =
+      typeof rawBody.openingAyahRef === 'string' ? rawBody.openingAyahRef.trim().slice(0, 120) : '';
+    const companionDua =
+      typeof rawBody.companionDua === 'string' ? rawBody.companionDua.trim().slice(0, 300) : '';
+    const outline = Array.isArray(rawBody.outline)
+      ? rawBody.outline
+          .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+          .slice(0, 6)
+      : [];
+
+    if (!title) {
+      return { ok: false, status: 400, error: 'لا توجد خطبة محددة لتحويلها إلى منشور.' };
+    }
+
+    const prompt = [
+      'حوّل خلاصة الخطبة التالية إلى منشور دعوي أنيق وموجز وجاهز للمشاركة الفورية على واتساب وفيسبوك وتليجرام:',
+      `العنوان: ${title}`,
+      occasion ? `المناسبة: ${occasion}` : '',
+      subtitle ? `الفكرة المحورية: ${subtitle}` : '',
+      openingAyahText ? `الآية الافتتاحية: ﴿ ${openingAyahText} ﴾ (${openingAyahRef})` : '',
+      outline.length ? `المحاور:\n- ${outline.join('\n- ')}` : '',
+      companionDua ? `الدعاء القصير: ${companionDua}` : '',
+      'استخدم فواصل أسطر واضحة وإيموجي هادئة جداً ومناسبة دون مبالغة، واختم بجملة دعوية طيبة. أعد أيضاً 4 وسوم (hashtags) عربية مناسبة بدون رمز #.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const interaction = await runInteractionWithRetry(ai, {
+      model: 'gemini-helium',
+      system_instruction:
+        'أنت محرّر محتوى دعوي إسلامي راقٍ، تحوّل الخطب الموثقة إلى رسائل قصيرة أنيقة تليق بالمشاركة في المساجد ومجموعات العائلة والأصدقاء.',
+      input: prompt,
+      store: false,
+      generation_config: { thinking_level: 'minimal' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: SOCIAL_CARD_JSON_SCHEMA,
+      },
+    });
+
+    const parsed = safeParseJsonObject(((interaction as { output_text?: string })?.output_text || '').trim());
+    const postText = typeof parsed?.postText === 'string' ? parsed.postText.trim() : '';
+    const hashtags = Array.isArray(parsed?.hashtags)
+      ? parsed.hashtags
+          .filter((h): h is string => typeof h === 'string' && h.trim().length > 0)
+          .map((h) => h.trim().replace(/^#+/, ''))
+          .slice(0, 5)
+      : [];
+
+    if (!postText) {
+      return { ok: false, status: 502, error: 'تعذّر تجهيز المنشور حالياً. يرجى المحاولة مجدداً.' };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: { mode: 'social_card', postText, hashtags },
+    };
+  } catch (err) {
+    console.error('Assist AI error:', err);
+    const mapped = mapGeminiError(err);
+    return { ok: false, status: mapped.status, error: mapped.message };
+  }
+}
+

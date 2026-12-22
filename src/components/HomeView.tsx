@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Compass, Copy, Download, Headphones, Images, MoonStar, Play, RefreshCw, Sparkles, Video, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, Check, Compass, Copy, Download, Headphones, Images, Loader2, MoonStar, Play, RefreshCw, Sparkles, Video, X } from 'lucide-react';
 import { ActiveTab, PrayerTimingsData } from '../types/app';
 import { FEATURED_IMAGE_PATHS, QURAN_GALLERY_ITEMS, QuranGalleryItem, RECITERS } from '../lib/quranApi';
 import { PRAYER_CACHE_STORAGE_KEY, formatTime12h } from '../lib/prayerAlerts';
 import { downloadVerseCardPng } from '../lib/cardGenerator';
+import { postKhutbahApi } from '../lib/khutbahMedia';
 import { useAuth } from '../contexts/AuthContext';
 import { useAudio } from '../contexts/AudioContext';
 import { DAILY_HABITS, DAILY_VERSES, LESSONS, LIBRARY_FILES, PROPHETIC_DRINKS } from '../data/content';
@@ -22,6 +23,17 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
   const [verseCopied, setVerseCopied] = useState(false);
   const [nextPrayerBanner, setNextPrayerBanner] = useState<{ label: string; time12: string; city: string } | null>(null);
   const [lightboxItem, setLightboxItem] = useState<QuranGalleryItem | null>(null);
+
+  // AI Ayah Tadabbur state
+  const [tadabburLoading, setTadabburLoading] = useState(false);
+  const [tadabburError, setTadabburError] = useState<string | null>(null);
+  const [tadabburCopied, setTadabburCopied] = useState(false);
+  const [tadabburData, setTadabburData] = useState<{
+    simpleMeaning: string;
+    eloquenceNote: string;
+    actionStep: string;
+    shortDua: string;
+  } | null>(null);
 
   useEffect(() => {
     const computeNext = () => {
@@ -72,6 +84,8 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
   const completedJuzCount = profile?.khatmaCompletedJuz?.length || 0;
   const completedLessonsCount = LESSONS.filter((l) => Boolean(completedLessons[l.id])).length;
   const egyptRecitersCount = RECITERS.filter((r) => r.isEgyptian).length;
+  const todayDayOfWeek = new Date().getDay(); // 5 = Friday
+  const daysUntilFriday = (5 - todayDayOfWeek + 7) % 7;
 
   const handleCopyVerse = async () => {
     try {
@@ -82,6 +96,54 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
       setTimeout(() => setVerseCopied(false), 1800);
     } catch {
       // ignore clipboard errors
+    }
+  };
+
+  const handleGenerateTadabbur = async () => {
+    if (tadabburLoading) return;
+    setTadabburError(null);
+    setTadabburLoading(true);
+    try {
+      const res = await postKhutbahApi<{
+        reflection?: {
+          simpleMeaning: string;
+          eloquenceNote: string;
+          actionStep: string;
+          shortDua: string;
+        };
+      }>('/api/khutbah/assist', {
+        mode: 'reflection',
+        verseText: currentVerse.text,
+        surahName: currentVerse.surahName,
+        ayahNumber: currentVerse.ayahNumber,
+      });
+      if (!res.ok || !res.data?.reflection) {
+        setTadabburError(res.error || 'تعذّر تجهيز التدبّر الذكي حالياً.');
+        return;
+      }
+      setTadabburData(res.data.reflection);
+    } catch {
+      setTadabburError('تعذّر الاتصال بخدمة التدبّر الذكي.');
+    } finally {
+      setTadabburLoading(false);
+    }
+  };
+
+  const handleCopyTadabbur = async () => {
+    if (!tadabburData) return;
+    const text = [
+      `﴿ ${currentVerse.text} ﴾ (${currentVerse.surahName}: ${currentVerse.ayahNumber})`,
+      `• المعنى الميسّر: ${tadabburData.simpleMeaning}`,
+      `• لطيفة تدبّرية: ${tadabburData.eloquenceNote}`,
+      `• عمل اليوم: ${tadabburData.actionStep}`,
+      `• دعاء: ${tadabburData.shortDua}`,
+    ].join('\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setTadabburCopied(true);
+      setTimeout(() => setTadabburCopied(false), 1800);
+    } catch {
+      // ignore
     }
   };
 
@@ -220,6 +282,46 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
               أذكار ومشروبات طبيعية
             </div>
           </button>
+        </div>
+
+        {/* Next Friday Countdown & Quick Khutbah Strip */}
+        <div className="mt-5 rounded-xl border border-[#C9A45C]/45 bg-[#FBF7EE] dark:bg-[#141D18] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#144535] dark:bg-[#2E7D63] text-[#E4C98B] flex items-center justify-center shrink-0">
+              <CalendarDays className="w-5 h-5" />
+            </div>
+            <div className="space-y-0.5">
+              <p className="text-sm font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                {daysUntilFriday === 0
+                  ? 'جمعة مباركة — اليوم يوم النور والبركة'
+                  : daysUntilFriday === 1
+                  ? 'غداً يوم الجمعة المبارك'
+                  : `باقي ${daysUntilFriday} أيام على الجمعة القادمة`}
+              </p>
+              <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+                {daysUntilFriday === 0
+                  ? 'لا تنسَ سورة الكهف والإكثار من الصلاة على النبي ﷺ، أو راجع خطبتك على وضع المنبر.'
+                  : 'استعد مبكراً بقراءة سورة الكهف أو تحضير خطبة الجمعة القادمة بالذكاء الاصطناعي.'}
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => onOpenSurah(18)}
+              className="px-4 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-xs font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] hover:border-[#144535]"
+            >
+              سورة الكهف
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('khutbah')}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-semibold"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#E4C98B]" />
+              جهّز خطبة الجمعة
+            </button>
+          </div>
         </div>
       </section>
 
@@ -372,6 +474,19 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
                 <BookOpen className="w-4 h-4" />
                 اقرأها في المصحف
               </button>
+              <button
+                type="button"
+                onClick={() => void handleGenerateTadabbur()}
+                disabled={tadabburLoading}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-white/15 hover:bg-white/25 border border-[#E4C98B]/50 text-[#FBF9F4] text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-60"
+              >
+                {tadabburLoading ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-[#E4C98B]" />
+                ) : (
+                  <Sparkles className="w-4 h-4 text-[#E4C98B]" />
+                )}
+                {tadabburLoading ? 'جاري التدبّر...' : 'تدبّر الآية بالـ AI'}
+              </button>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
@@ -383,7 +498,11 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
                 </button>
                 <button
                   type="button"
-                  onClick={() => setVerseIdx((i) => (i + 1) % DAILY_VERSES.length)}
+                  onClick={() => {
+                    setVerseIdx((i) => (i + 1) % DAILY_VERSES.length);
+                    setTadabburData(null);
+                    setTadabburError(null);
+                  }}
                   className="flex-1 inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg border border-white/20 hover:bg-white/10 text-white text-xs font-medium transition-colors"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
@@ -392,6 +511,59 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
               </div>
             </div>
           </div>
+
+          {tadabburError && (
+            <p className="mt-5 text-xs text-red-200 bg-red-950/40 border border-red-400/30 rounded-xl px-4 py-2.5">
+              {tadabburError}
+            </p>
+          )}
+
+          {tadabburData && (
+            <div className="mt-6 pt-6 border-t border-white/15 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-[#E4C98B] inline-flex items-center gap-1.5">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  تدبّر ذكي منضبط بالتفسير الميسّر
+                </p>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyTadabbur()}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-[11px] font-medium"
+                  >
+                    {tadabburCopied ? <Check className="w-3 h-3 text-[#E4C98B]" /> : <Copy className="w-3 h-3" />}
+                    {tadabburCopied ? 'تم النسخ' : 'نسخ التدبّر'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTadabburData(null)}
+                    aria-label="إغلاق التدبر"
+                    className="p-1 text-white/70 hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs sm:text-sm leading-relaxed">
+                <div className="rounded-xl bg-white/10 p-4 space-y-1">
+                  <p className="text-[11px] font-semibold text-[#E4C98B]">المعنى الميسّر</p>
+                  <p className="text-white/95">{tadabburData.simpleMeaning}</p>
+                </div>
+                <div className="rounded-xl bg-white/10 p-4 space-y-1">
+                  <p className="text-[11px] font-semibold text-[#E4C98B]">لطيفة بيانية وتدبّرية</p>
+                  <p className="text-white/95">{tadabburData.eloquenceNote}</p>
+                </div>
+                <div className="rounded-xl bg-white/10 p-4 space-y-1">
+                  <p className="text-[11px] font-semibold text-[#E4C98B]">خطوة عملية ليومك</p>
+                  <p className="text-white/95">{tadabburData.actionStep}</p>
+                </div>
+                <div className="rounded-xl bg-white/10 p-4 space-y-1">
+                  <p className="text-[11px] font-semibold text-[#E4C98B]">دعاء مستلهم من الآية</p>
+                  <p className="text-white/95 font-serif-ar text-base">{tadabburData.shortDua}</p>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </section>
 

@@ -166,3 +166,78 @@ export function getBestAudioMimeType(): string {
   }
   return '';
 }
+
+export function getMicErrorMessage(err: unknown): string {
+  if (!err || typeof err !== 'object') {
+    return 'تعذّر الوصول للميكروفون. يمكنك رفع ملف صوتي أو الكتابة مباشرة.';
+  }
+  const name = 'name' in err ? String((err as { name?: unknown }).name || '') : '';
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return 'تم حظر الميكروفون من المتصفح أو إعدادات الجهاز. اضغط على أيقونة القفل/الإعدادات بجانب رابط الموقع واسمح بالميكروفون ثم أعد المحاولة (أو ارفع ملفاً صوتياً جاهزاً).';
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return 'لم يتم العثور على ميكروفون متصل بهذا الجهاز. يمكنك رفع تسجيل صوتي من جهازك أو الكتابة مباشرة.';
+  }
+  if (name === 'NotReadableError' || name === 'TrackStartError') {
+    return 'الميكروفون مستخدم حالياً في تطبيق آخر. أغلقه ثم حاول مرة أخرى، أو ارفع تسجيلاً صوتياً.';
+  }
+  if (name === 'SecurityError') {
+    return 'المتصفح يمنع الميكروفون في هذا الوضع. تأكد من فتح الموقع عبر رابط HTTPS آمن.';
+  }
+  return 'تعذّر تشغيل الميكروفون حالياً. يمكنك رفع ملف صوتي (MP3 / M4A / WAV) أو الكتابة مباشرة.';
+}
+
+const AUDIO_EXT_TO_MIME: Record<string, string> = {
+  mp3: 'audio/mp3',
+  m4a: 'audio/mp4',
+  mp4: 'audio/mp4',
+  wav: 'audio/wav',
+  ogg: 'audio/ogg',
+  webm: 'audio/webm',
+  aac: 'audio/aac',
+};
+
+export async function prepareAudioUpload(
+  file: File
+): Promise<{ ok: true; dataBase64: string; mimeType: string; name: string } | { ok: false; error: string }> {
+  const lower = file.name.toLowerCase();
+  const ext = lower.includes('.') ? lower.split('.').pop() || '' : '';
+  const detectedMime = (file.type || '').toLowerCase().split(';')[0];
+  const mimeType = detectedMime.startsWith('audio/')
+    ? detectedMime
+    : AUDIO_EXT_TO_MIME[ext] || '';
+
+  if (!mimeType) {
+    return {
+      ok: false,
+      error: `صيغة الملف «${file.name}» غير مدعومة كصوت. استخدم MP3 أو M4A أو WAV أو OGG أو WebM.`,
+    };
+  }
+  if (file.size > 2_800_000) {
+    return {
+      ok: false,
+      error: `حجم الملف الصوتي «${file.name}» كبير جداً (الحد الأقصى 2.8 ميجابايت، نحو دقيقة ونصف).`,
+    };
+  }
+  if (file.size < 400) {
+    return { ok: false, error: 'الملف الصوتي فارغ أو قصير جداً.' };
+  }
+
+  try {
+    const dataBase64 = await blobToBase64(file);
+    return { ok: true, dataBase64, mimeType, name: file.name };
+  } catch {
+    return { ok: false, error: 'تعذّر قراءة الملف الصوتي.' };
+  }
+}
+
+export function base64AudioToBlobUrl(base64: string, mimeType = 'audio/wav'): string {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  const blob = new Blob([bytes], { type: mimeType });
+  return URL.createObjectURL(blob);
+}
+

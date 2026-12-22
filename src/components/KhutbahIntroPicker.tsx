@@ -1,7 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { BookOpen, Loader2, Mic, Square, Wand2 } from 'lucide-react';
 import { KhutbahIntroPresetId } from '../types/app';
-import { blobToBase64, getBestAudioMimeType, postKhutbahApi } from '../lib/khutbahMedia';
+import {
+  blobToBase64,
+  getBestAudioMimeType,
+  getMicErrorMessage,
+  postKhutbahApi,
+} from '../lib/khutbahMedia';
 
 interface KhutbahIntroPickerProps {
   introPresetId: KhutbahIntroPresetId;
@@ -117,8 +122,8 @@ export const KhutbahIntroPicker: React.FC<KhutbahIntroPickerProps> = ({
       recorderRef.current = recorder;
       recorder.start();
       setRecording(true);
-    } catch {
-      setMicError('تعذّر الوصول للميكروفون. تأكد من منح إذن التسجيل للمتصفح.');
+    } catch (err) {
+      setMicError(getMicErrorMessage(err));
     }
   };
 
