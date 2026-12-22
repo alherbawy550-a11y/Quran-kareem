@@ -39,7 +39,7 @@ import {
   CommunityPostRecord,
   VideoLessonItem,
 } from '../types/app';
-import { OWNER_EMAIL, useAuth } from '../contexts/AuthContext';
+import { isOwnerEmail, useAuth } from '../contexts/AuthContext';
 import { BOOK_CATEGORIES, CURATED_BOOKS, CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 
 interface RegisteredUserSummary {
@@ -806,7 +806,7 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               </p>
             ) : (
               filteredUsers.map((u) => {
-                const isAccountOwner = u.email.toLowerCase() === OWNER_EMAIL.toLowerCase();
+                const isAccountOwner = isOwnerEmail(u.email);
                 const pct = Math.min(100, Math.round((u.khatmaCount / 30) * 100));
                 return (
                   <div

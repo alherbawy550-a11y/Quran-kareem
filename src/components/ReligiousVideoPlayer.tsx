@@ -1,11 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bookmark,
-  Check,
   CheckCircle2,
   Circle,
-  Copy,
-  ExternalLink,
   Gauge,
   Maximize2,
   Minimize2,
@@ -295,7 +292,6 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   const [sleepMode, setSleepMode] = useState<number | 'end' | 0>(0);
   const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
   const [savedResumeSec, setSavedResumeSec] = useState(0);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [sideTab, setSideTab] = useState<'queue' | 'notes'>('queue');
   const [notes, setNotes] = useState<VideoTimestampNote[]>([]);
   const [noteDraft, setNoteDraft] = useState('');
@@ -615,13 +611,6 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [hasStarted, seekBy, toggleFullscreen, toggleMute, togglePlay]);
 
-  const handleCopyVideoLink = () => {
-    const url = `https://www.youtube.com/watch?v=${video.youtubeId}`;
-    navigator.clipboard?.writeText(url).catch(() => {});
-    setCopiedLink(true);
-    window.setTimeout(() => setCopiedLink(false), 1800);
-  };
-
   const handleAddNote = (e: React.FormEvent) => {
     e.preventDefault();
     const text = noteDraft.trim() || `نقطة مهمة عند الدقيقة ${formatSeconds(currentTime)}`;
@@ -797,7 +786,7 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
                 </div>
               )}
 
-              {/* Embed Fallback Error */}
+              {/* Embed Fallback Error — strictly inside platform */}
               {embedError && (
                 <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-6 text-center bg-[#09120E] text-[#FBF9F4] gap-4">
                   <img
@@ -807,21 +796,24 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
                   />
                   <div className="relative z-10 space-y-3 max-w-md">
                     <p className="font-serif-ar text-xl font-bold text-[#F4DDA8]">
-                      هذا الدرس متاح للمشاهدة المباشرة على YouTube
+                      تعذّر تشغيل هذا الدرس حالياً داخل المنصة
                     </p>
                     <p className="text-xs text-[#DCE5DF] leading-relaxed">
-                      قام مالك الفيديو بتعطيل التضمين الخارجي أو تعذّر تحميل المشغّل حالياً.
+                      يمكنك إعادة المحاولة أو الانتقال إلى الدرس التالي في قائمة التشغيل.
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <a
-                        href={`https://www.youtube.com/watch?v=${video.youtubeId}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEmbedError(false);
+                          setHasStarted(false);
+                          window.setTimeout(() => setHasStarted(true), 80);
+                        }}
                         className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#C9A45C] text-[#101714] text-xs font-semibold hover:bg-[#D9B773]"
                       >
-                        <ExternalLink className="w-4 h-4" />
-                        فتح الدرس على YouTube
-                      </a>
+                        <RotateCcw className="w-4 h-4" />
+                        إعادة المحاولة
+                      </button>
                       {nextVideo && (
                         <button
                           type="button"
@@ -1139,25 +1131,9 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
               <p className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
                 اختصارات لوحة المفاتيح: المسافة تشغيل/إيقاف · الأسهم ±10ث · M كتم · F ملء الشاشة
               </p>
-              <div className="flex items-center gap-4">
-                <button
-                  type="button"
-                  onClick={handleCopyVideoLink}
-                  className="inline-flex items-center gap-1.5 text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#C9A45C]"
-                >
-                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  {copiedLink ? 'تم نسخ الرابط' : 'نسخ الرابط'}
-                </button>
-                <a
-                  href={`https://www.youtube.com/watch?v=${video.youtubeId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#C9A45C]"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  YouTube
-                </a>
-              </div>
+              <span className="text-[11px] font-medium text-[#144535] dark:text-[#A9C9BC]">
+                مشاهدة حصرية داخل منصة مشكاة
+              </span>
             </div>
           </div>
         </div>

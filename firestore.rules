@@ -34,7 +34,11 @@ service cloud.firestore {
     }
 
     function isPlatformOwner() {
-      return isVerifiedUser() && request.auth.token.email == 'm86133832@gmail.com';
+      return isVerifiedUser()
+        && request.auth.token.email in [
+          'm86133832@gmail.com',
+          'mhmdrmdanalhrbawy03@gmail.com'
+        ];
     }
 
     function isAdmin() {

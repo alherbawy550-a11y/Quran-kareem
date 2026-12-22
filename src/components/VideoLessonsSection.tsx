@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { collection, getDocs, limit, query, where } from 'firebase/firestore';
-import { CheckCircle2, Circle, ExternalLink, Play } from 'lucide-react';
+import { CheckCircle2, Circle, Play } from 'lucide-react';
 import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 import { db } from '../lib/firebase';
 import { VideoLessonItem } from '../types/app';
@@ -136,15 +136,9 @@ export const VideoLessonsSection: React.FC = () => {
                   {isDone ? 'تمت مشاهدة الدرس' : 'تحديد كمكتمل'}
                 </button>
 
-                <a
-                  href={`https://www.youtube.com/watch?v=${activeVideo.youtubeId}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#C9A45C]"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  مشاهدة على YouTube
-                </a>
+                <span className="text-[11px] font-medium text-[#144535] dark:text-[#A9C9BC]">
+                  مشاهدة حصرية داخل منصة مشكاة
+                </span>
               </div>
             </div>
           </section>

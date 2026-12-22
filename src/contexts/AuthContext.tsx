@@ -32,6 +32,16 @@ import {
 } from '../types/app';
 
 export const OWNER_EMAIL = 'm86133832@gmail.com';
+export const OWNER_EMAILS = [
+  'm86133832@gmail.com',
+  'mhmdrmdanalhrbawy03@gmail.com',
+];
+
+export function isOwnerEmail(email?: string | null): boolean {
+  if (!email) return false;
+  const normalized = email.trim().toLowerCase();
+  return OWNER_EMAILS.includes(normalized);
+}
 
 const DEFAULT_PROFILE: Omit<UserProfile, 'uid' | 'displayName' | 'email'> = {
   lastSurahNumber: 1,
@@ -618,17 +628,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     [todayHabits, user]
   );
 
-  const ownerEmailNormalized = OWNER_EMAIL.trim().toLowerCase();
   const isOwner = Boolean(
     user &&
       [
         user.email,
         profile?.email,
         ...(user.providerData || []).map((p) => p.email),
-      ]
-        .filter((e): e is string => Boolean(e))
-        .map((e) => e.trim().toLowerCase())
-        .includes(ownerEmailNormalized)
+      ].some((e) => isOwnerEmail(e))
   );
 
   return (
