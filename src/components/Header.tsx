@@ -14,6 +14,8 @@ interface HeaderProps {
 const PRIMARY_NAV: { id: ActiveTab; label: string }[] = [
   { id: 'mushaf', label: 'المصحف' },
   { id: 'recitations', label: 'التلاوات' },
+  { id: 'seasons', label: 'المواسم' },
+  { id: 'khutbah', label: 'الخطب AI' },
   { id: 'lessons', label: 'الدروس' },
   { id: 'videos', label: 'الفيديوهات' },
   { id: 'library', label: 'المكتبة' },
@@ -24,6 +26,8 @@ const ALL_MOBILE_NAV: { id: ActiveTab; label: string }[] = [
   { id: 'home', label: 'الرئيسية' },
   { id: 'mushaf', label: 'المصحف الشريف' },
   { id: 'recitations', label: 'التلاوات الصوتية' },
+  { id: 'seasons', label: 'فضائل رجب وشعبان ورمضان' },
+  { id: 'khutbah', label: 'مُعدّ الخطب الذكي (AI)' },
   { id: 'lessons', label: 'الدروس والشروحات' },
   { id: 'videos', label: 'الفيديوهات والمرئيات' },
   { id: 'library', label: 'المكتبة والكتب والمصاحف' },
@@ -51,7 +55,7 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 border-b border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4]/95 dark:bg-[#101714]/95 backdrop-blur-sm">
-      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-6">
+      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
         {/* Zone 1: Single wordmark */}
         <button
           type="button"
@@ -61,10 +65,10 @@ export const Header: React.FC<HeaderProps> = ({
           مشكاة
         </button>
 
-        {/* Zone 2: 6 concise single-line links */}
+        {/* Zone 2: Concise single-line links */}
         <nav
           aria-label="التنقل الرئيسي"
-          className="hidden md:flex items-center gap-6 text-sm font-medium text-[#5C615B] dark:text-[#A9B1A9]"
+          className="hidden md:flex items-center gap-3.5 lg:gap-5 text-[13px] lg:text-sm font-medium text-[#5C615B] dark:text-[#A9B1A9]"
         >
           {PRIMARY_NAV.map((item) => {
             const isActive = activeTab === item.id;

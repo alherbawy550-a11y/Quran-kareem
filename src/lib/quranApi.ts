@@ -17,6 +17,8 @@ import quranMosqueDawnImg from '../assets/images/quran_mosque_dawn_1797933377518
 import quranLanternNightImg from '../assets/images/quran_lantern_night_1797933378777.jpg';
 import quranKaabaCalmImg from '../assets/images/quran_kaaba_calm_1797933376486.jpg';
 import quranCalligraphyArtImg from '../assets/images/quran_calligraphy_art_1797933379459.jpg';
+import sacredMonthsCrescentImg from '../assets/images/sacred_months_crescent_1797935789923.jpg';
+import minbarKhutbahLightImg from '../assets/images/minbar_khutbah_light_1797935792711.jpg';
 
 const API_BASE = 'https://api.alquran.cloud/v1';
 
@@ -1066,6 +1068,8 @@ export const FEATURED_IMAGE_PATHS = {
   lanternNight: quranLanternNightImg,
   kaabaCalm: quranKaabaCalmImg,
   calligraphyArt: quranCalligraphyArtImg,
+  sacredMonthsCrescent: sacredMonthsCrescentImg,
+  minbarKhutbahLight: minbarKhutbahLightImg,
 } as const;
 
 export interface QuranGalleryItem {
@@ -1078,6 +1082,22 @@ export interface QuranGalleryItem {
 }
 
 export const QURAN_GALLERY_ITEMS: QuranGalleryItem[] = [
+  {
+    id: 'sacred-months-crescent',
+    title: 'هلال المواسم المباركة',
+    subtitle: 'مشهد ليلي هادئ لأروقة المسجد تحت هلال رجب وشعبان ورمضان.',
+    category: 'مواسم الطاعة',
+    src: sacredMonthsCrescentImg,
+    downloadName: 'mishkat-sacred-months.jpg',
+  },
+  {
+    id: 'minbar-khutbah-light',
+    title: 'نور المنبر والعلم الشرعي',
+    subtitle: 'أشعة الصباح على منبر خشبي ومصحف مفتوح في أجواء الوقار والسكينة.',
+    category: 'مساجد ونور',
+    src: minbarKhutbahLightImg,
+    downloadName: 'mishkat-minbar-light.jpg',
+  },
   {
     id: 'mosque-dawn',
     title: 'سكينة الفجر في رحاب المسجد',

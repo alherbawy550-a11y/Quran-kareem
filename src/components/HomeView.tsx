@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Compass, Copy, Download, Headphones, Images, Play, RefreshCw, Video, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, Compass, Copy, Download, Headphones, Images, MoonStar, Play, RefreshCw, Sparkles, Video, X } from 'lucide-react';
 import { ActiveTab, PrayerTimingsData } from '../types/app';
 import { FEATURED_IMAGE_PATHS, QURAN_GALLERY_ITEMS, QuranGalleryItem, RECITERS } from '../lib/quranApi';
 import { PRAYER_CACHE_STORAGE_KEY, formatTime12h } from '../lib/prayerAlerts';
@@ -392,6 +392,85 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
               </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      {/* Sacred Months & AI Khutbah Studio Dual Spotlight */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-5 mb-8">
+          <div>
+            <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1.5">
+              إضافات مشكاة الجديدة
+            </p>
+            <h2 className="font-serif-ar text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              مواسم الطاعة ومنبر الخطب الذكي
+            </h2>
+          </div>
+          <p className="text-sm text-[#5C615B] dark:text-[#A9B1A9] max-w-md">
+            دليل موثّق لفضائل رجب وشعبان ورمضان مع تنبيهات للروايات الضعيفة، وأداة ذكاء اصطناعي لإعداد الخطب بمصادر صحيحة ومحققة.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <button
+            type="button"
+            onClick={() => onNavigate('seasons')}
+            className="group relative overflow-hidden rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] min-h-[300px] sm:min-h-[330px] text-right flex items-end"
+          >
+            <SafeImage
+              src={FEATURED_IMAGE_PATHS.sacredMonthsCrescent}
+              alt="هلال رجب وشعبان ورمضان في سماء هادئة فوق قبة مسجد وفوانيس دافئة"
+              fallbackTitle="فضائل رجب وشعبان ورمضان"
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#09120E]/92 via-[#09120E]/45 to-transparent" />
+            <div className="relative z-10 p-6 sm:p-8 space-y-3 text-white w-full">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E4C98B]">
+                <MoonStar className="w-4 h-4" />
+                الأدلة المحققة وخطة 90 يوماً
+              </div>
+              <h3 className="font-serif-ar text-2xl sm:text-3xl font-bold leading-snug">
+                فضائل رجب وشعبان ورمضان
+              </h3>
+              <p className="text-sm text-white/85 leading-relaxed max-w-lg">
+                آيات وأحاديث صحيحة مخرّجة في فضائل الأشهر الثلاثة، مع تمييز واضح للأحاديث الضعيفة والموضوعة، وقائمة استعداد عملية حتى ليلة القدر.
+              </p>
+              <span className="inline-flex items-center gap-1.5 pt-1 text-sm font-semibold text-[#E4C98B] group-hover:gap-2.5 transition-all">
+                تصفّح دليل المواسم
+                <ArrowLeft className="w-4 h-4" />
+              </span>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate('khutbah')}
+            className="group relative overflow-hidden rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] min-h-[300px] sm:min-h-[330px] text-right flex items-end"
+          >
+            <SafeImage
+              src={FEATURED_IMAGE_PATHS.minbarKhutbahLight}
+              alt="منبر خشبي تقليدي مضاء بأشعة شمس ذهبية في مسجد هادئ"
+              fallbackTitle="منبر مشكاة الذكي"
+              className="absolute inset-0 w-full h-full object-cover transition-transform duration-700 group-hover:scale-[1.04]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#09120E]/92 via-[#09120E]/45 to-transparent" />
+            <div className="relative z-10 p-6 sm:p-8 space-y-3 text-white w-full">
+              <div className="inline-flex items-center gap-1.5 text-xs font-medium text-[#E4C98B]">
+                <Sparkles className="w-4 h-4" />
+                ذكاء اصطناعي بمصادر موثقة وبحث تحقق
+              </div>
+              <h3 className="font-serif-ar text-2xl sm:text-3xl font-bold leading-snug">
+                منبر مشكاة الذكي لإعداد الخطب
+              </h3>
+              <p className="text-sm text-white/85 leading-relaxed max-w-lg">
+                صُمّم للخطباء والدعاة وطلبة العلم: أنشئ خطبة جمعة أو درساً متكاملاً بالأدلة الصحيحة وتنبيهات الروايات الضعيفة، ثم ألقِها عبر وضع المنبر وتمرير تلقائي.
+              </p>
+              <span className="inline-flex items-center gap-1.5 pt-1 text-sm font-semibold text-[#E4C98B] group-hover:gap-2.5 transition-all">
+                ابدأ إعداد خطبتك الآن
+                <ArrowLeft className="w-4 h-4" />
+              </span>
+            </div>
+          </button>
         </div>
       </section>
 

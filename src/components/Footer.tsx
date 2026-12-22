@@ -37,6 +37,12 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <button type="button" onClick={() => go('recitations')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
               التلاوات
             </button>
+            <button type="button" onClick={() => go('seasons')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
+              فضائل رجب وشعبان ورمضان
+            </button>
+            <button type="button" onClick={() => go('khutbah')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
+              مُعدّ الخطب الذكي
+            </button>
             <button type="button" onClick={() => go('lessons')} className="hover:text-[#144535] dark:hover:text-[#C9A45C]">
               الدروس
             </button>

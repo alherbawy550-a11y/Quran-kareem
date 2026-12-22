@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, X } from 'lucide-react';
-import { ActiveTab, AdminTab } from './types/app';
+import { ActiveTab, AdminTab, SacredMonthId } from './types/app';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
 import { AudioProvider } from './contexts/AudioContext';
@@ -8,6 +8,8 @@ import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { MushafView } from './components/MushafView';
 import { RecitationsView } from './components/RecitationsView';
+import { SacredMonthsView } from './components/SacredMonthsView';
+import { KhutbahStudioView } from './components/KhutbahStudioView';
 import { LessonsView } from './components/LessonsView';
 import { VideosView } from './components/VideosView';
 import { LibraryView } from './components/LibraryView';
@@ -40,6 +42,10 @@ function AppShell() {
   const [adminTab, setAdminTab] = useState<AdminTab>('overview');
   const [mushafSurahNumber, setMushafSurahNumber] = useState(1);
   const [mushafAyahNumber, setMushafAyahNumber] = useState<number | null>(null);
+  const [khutbahDraft, setKhutbahDraft] = useState<{
+    topic: string;
+    month: SacredMonthId | 'general';
+  }>({ topic: '', month: 'general' });
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem('mishkat_theme') === 'dark';
@@ -207,6 +213,12 @@ function AppShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handlePrepareKhutbah = (topic: string, month: SacredMonthId) => {
+    setKhutbahDraft({ topic, month });
+    setActiveTab('khutbah');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   return (
     <div dir="rtl" className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#1B1E1C] dark:bg-[#101714] dark:text-[#F2EFE9] transition-colors">
       <Header
@@ -230,6 +242,15 @@ function AppShell() {
         )}
         {activeTab === 'recitations' && (
           <RecitationsView onOpenSurah={handleOpenSurah} />
+        )}
+        {activeTab === 'seasons' && (
+          <SacredMonthsView onPrepareKhutbah={handlePrepareKhutbah} />
+        )}
+        {activeTab === 'khutbah' && (
+          <KhutbahStudioView
+            initialTopic={khutbahDraft.topic}
+            initialMonth={khutbahDraft.month}
+          />
         )}
         {activeTab === 'lessons' && <LessonsView />}
         {activeTab === 'videos' && <VideosView onOpenAdmin={handleOpenAdmin} />}

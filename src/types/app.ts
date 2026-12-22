@@ -264,6 +264,39 @@ export interface QuizQuestion {
   explanation: string;
 }
 
+export type SacredMonthId = 'rajab' | 'shaban' | 'ramadan';
+
+export interface KhutbahSourceItem {
+  type: 'quran' | 'hadith' | 'scholar';
+  citation: string;
+  reference: string;
+  grade: string;
+}
+
+export interface KhutbahWebSource {
+  title: string;
+  url: string;
+}
+
+export interface KhutbahDocument {
+  id: string;
+  title: string;
+  subtitle: string;
+  occasion: string;
+  durationLabel: string;
+  openingPraise: string;
+  firstKhutbah: string[];
+  sittingPauseNote: string;
+  secondKhutbah: string[];
+  closingDua: string;
+  sources: KhutbahSourceItem[];
+  weakReportWarnings: string[];
+  practicalActions: string[];
+  webSources?: KhutbahWebSource[];
+  createdAtMs: number;
+  monthFocus?: SacredMonthId | 'general';
+}
+
 export type AdminTab =
   | 'overview'
   | 'announcements'
@@ -277,6 +310,8 @@ export type ActiveTab =
   | 'home'
   | 'mushaf'
   | 'recitations'
+  | 'seasons'
+  | 'khutbah'
   | 'lessons'
   | 'videos'
   | 'library'
