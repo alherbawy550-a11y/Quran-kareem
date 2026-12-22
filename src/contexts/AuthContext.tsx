@@ -25,6 +25,7 @@ import {
   googleProvider,
   handleFirestoreError,
 } from '../lib/firebase';
+import { safeJsonParse } from '../lib/security';
 import {
   BookmarkRecord,
   StudyNoteRecord,
@@ -129,17 +130,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [notes, setNotes] = useState<StudyNoteRecord[]>([]);
   const [todayHabits, setTodayHabits] = useState<string[]>([]);
 
-  // Load local guest state immediately
+  // Load local guest state immediately with safe JSON parsing and shape checks
   useEffect(() => {
     try {
-      const guestBookmarks = localStorage.getItem('mishkat_guest_bookmarks');
-      if (guestBookmarks) setBookmarks(JSON.parse(guestBookmarks));
-      const guestLessons = localStorage.getItem('mishkat_guest_lessons');
-      if (guestLessons) setCompletedLessons(JSON.parse(guestLessons));
-      const guestNotes = localStorage.getItem('mishkat_guest_notes');
-      if (guestNotes) setNotes(JSON.parse(guestNotes));
-      const guestHabits = localStorage.getItem(`mishkat_guest_habits_${getTodayDateKey()}`);
-      if (guestHabits) setTodayHabits(JSON.parse(guestHabits));
+      const parsedBookmarks = safeJsonParse<unknown>(localStorage.getItem('mishkat_guest_bookmarks'), []);
+      if (Array.isArray(parsedBookmarks)) setBookmarks(parsedBookmarks as BookmarkRecord[]);
+
+      const parsedLessons = safeJsonParse<unknown>(localStorage.getItem('mishkat_guest_lessons'), {});
+      if (parsedLessons && typeof parsedLessons === 'object' && !Array.isArray(parsedLessons)) {
+        setCompletedLessons(parsedLessons as Record<string, boolean>);
+      }
+
+      const parsedNotes = safeJsonParse<unknown>(localStorage.getItem('mishkat_guest_notes'), []);
+      if (Array.isArray(parsedNotes)) setNotes(parsedNotes as StudyNoteRecord[]);
+
+      const parsedHabits = safeJsonParse<unknown>(
+        localStorage.getItem(`mishkat_guest_habits_${getTodayDateKey()}`),
+        []
+      );
+      if (Array.isArray(parsedHabits)) {
+        setTodayHabits(parsedHabits.filter((item): item is string => typeof item === 'string'));
+      }
     } catch {
       // ignore storage errors
     }

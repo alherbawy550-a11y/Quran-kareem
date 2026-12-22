@@ -3,6 +3,7 @@ import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { CheckCircle2, Circle, Play } from 'lucide-react';
 import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 import { db } from '../lib/firebase';
+import { sanitizeYoutubeId } from '../lib/security';
 import { VideoLessonItem } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -24,18 +25,20 @@ export const VideoLessonsSection: React.FC = () => {
           .map((s) => {
             const d = s.data();
             const ts = d.createdAt as { toMillis?: () => number } | undefined;
+            const safeYtId = sanitizeYoutubeId(String(d.youtubeId || ''));
             return {
               id: s.id,
               title: String(d.title || ''),
               instructor: String(d.instructor || ''),
               category: (d.category as VideoLessonItem['category']) || 'general',
-              youtubeId: String(d.youtubeId || ''),
+              youtubeId: safeYtId,
               durationLabel: String(d.durationLabel || 'درس مرئي'),
               description: String(d.description || ''),
               isDynamic: true,
               _ts: ts?.toMillis ? ts.toMillis() : 0,
             };
           })
+          .filter((row) => Boolean(row.youtubeId))
           .sort((a, b) => b._ts - a._ts)
           .map(({ _ts: _ignore, ...rest }) => rest);
         setDynamicVideos(rows);
@@ -95,15 +98,17 @@ export const VideoLessonsSection: React.FC = () => {
         {activeVideo && (
           <section className="lg:col-span-8 border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] overflow-hidden">
             <div className="relative aspect-video bg-black">
-              <iframe
-                key={activeVideo.youtubeId}
-                src={`https://www.youtube-nocookie.com/embed/${activeVideo.youtubeId}?rel=0&cc_load_policy=0&iv_load_policy=3&hl=ar`}
-                title={activeVideo.title}
-                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
-                allowFullScreen
-                loading="lazy"
-                className="w-full h-full border-0"
-              />
+              {sanitizeYoutubeId(activeVideo.youtubeId) && (
+                <iframe
+                  key={sanitizeYoutubeId(activeVideo.youtubeId)}
+                  src={`https://www.youtube-nocookie.com/embed/${sanitizeYoutubeId(activeVideo.youtubeId)}?rel=0&cc_load_policy=0&iv_load_policy=3&hl=ar`}
+                  title={activeVideo.title}
+                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                  allowFullScreen
+                  loading="lazy"
+                  className="w-full h-full border-0"
+                />
+              )}
             </div>
 
             <div className="p-6 space-y-4">

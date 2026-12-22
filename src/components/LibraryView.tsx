@@ -5,6 +5,7 @@ import { LIBRARY_FILES } from '../data/content';
 import { BOOK_CATEGORIES, CURATED_BOOKS } from '../data/mediaCatalog';
 import { downloadLibraryFile, downloadStudyNote } from '../lib/downloadHelper';
 import { db } from '../lib/firebase';
+import { sanitizeHttpsUrl } from '../lib/security';
 import { AdminTab, BookResourceItem, LibraryFileItem, StudyNoteRecord } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -93,7 +94,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenAdmin }) => {
               category: (d.category as BookResourceItem['category']) || 'tafsir',
               pagesLabel: String(d.pagesLabel || ''),
               summary: String(d.summary || ''),
-              externalUrl: String(d.externalUrl || ''),
+              externalUrl: sanitizeHttpsUrl(String(d.externalUrl || '')),
               isDynamic: true,
               _ts: ts?.toMillis ? ts.toMillis() : 0,
             };
@@ -273,9 +274,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenAdmin }) => {
                         <Eye className="w-3.5 h-3.5" />
                         النبذة
                       </button>
-                      {book.externalUrl && (
+                      {sanitizeHttpsUrl(book.externalUrl) && (
                         <a
-                          href={book.externalUrl}
+                          href={sanitizeHttpsUrl(book.externalUrl)}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium transition-colors"
@@ -552,9 +553,9 @@ export const LibraryView: React.FC<LibraryViewProps> = ({ onOpenAdmin }) => {
                 >
                   إغلاق
                 </button>
-                {previewBook.externalUrl && (
+                {sanitizeHttpsUrl(previewBook.externalUrl) && (
                   <a
-                    href={previewBook.externalUrl}
+                    href={sanitizeHttpsUrl(previewBook.externalUrl)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#144535] text-white text-xs font-medium"

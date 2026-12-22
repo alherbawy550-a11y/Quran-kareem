@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, Compass, Copy, Download, Headphones, Play, RefreshCw, Video } from 'lucide-react';
+import { ArrowLeft, BookOpen, Compass, Copy, Download, Headphones, Images, Play, RefreshCw, Video, X } from 'lucide-react';
 import { ActiveTab, PrayerTimingsData } from '../types/app';
-import { FEATURED_IMAGE_PATHS, RECITERS } from '../lib/quranApi';
+import { FEATURED_IMAGE_PATHS, QURAN_GALLERY_ITEMS, QuranGalleryItem, RECITERS } from '../lib/quranApi';
 import { PRAYER_CACHE_STORAGE_KEY, formatTime12h } from '../lib/prayerAlerts';
 import { downloadVerseCardPng } from '../lib/cardGenerator';
 import { useAuth } from '../contexts/AuthContext';
@@ -21,6 +21,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
   const [verseIdx, setVerseIdx] = useState<number>(() => new Date().getDate() % DAILY_VERSES.length);
   const [verseCopied, setVerseCopied] = useState(false);
   const [nextPrayerBanner, setNextPrayerBanner] = useState<{ label: string; time12: string; city: string } | null>(null);
+  const [lightboxItem, setLightboxItem] = useState<QuranGalleryItem | null>(null);
 
   useEffect(() => {
     const computeNext = () => {
@@ -69,7 +70,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
   const currentVerse = DAILY_VERSES[verseIdx];
   const lastSurah = profile?.lastSurahNumber || 1;
   const completedJuzCount = profile?.khatmaCompletedJuz?.length || 0;
-  const completedLessonsCount = Object.values(completedLessons).filter(Boolean).length;
+  const completedLessonsCount = LESSONS.filter((l) => Boolean(completedLessons[l.id])).length;
   const egyptRecitersCount = RECITERS.filter((r) => r.isEgyptian).length;
 
   const handleCopyVerse = async () => {
@@ -394,6 +395,56 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
         </div>
       </section>
 
+      {/* Quranic Images & Serene Wallpapers Gallery */}
+      <section className="max-w-7xl mx-auto px-5 sm:px-8">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-5 mb-8">
+          <div>
+            <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] inline-flex items-center gap-1.5 mb-1.5">
+              <Images className="w-3.5 h-3.5" />
+              صور قرآنية وخلفيات هادئة
+            </p>
+            <h2 className="font-serif-ar text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              معرض مشكاة البصري للتحميل
+            </h2>
+          </div>
+          <p className="text-xs sm:text-sm text-[#5C615B] dark:text-[#A9B1A9] max-w-md">
+            اضغط على أي صورة لمعاينتها بالحجم الكامل وتحميلها كخلفية هادئة أو لمشاركتها مع من تحب.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {QURAN_GALLERY_ITEMS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setLightboxItem(item)}
+              className="group text-right flex flex-col rounded-xl overflow-hidden border border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#17211C] hover:border-[#144535]/50 dark:hover:border-[#C9A45C]/60 transition-all"
+            >
+              <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#16201B]">
+                <SafeImage
+                  src={item.src}
+                  alt={item.title}
+                  fallbackTitle={item.title}
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end p-3">
+                  <span className="inline-flex items-center gap-1 text-[11px] text-white font-medium">
+                    <Download className="w-3.5 h-3.5" />
+                    معاينة وتحميل
+                  </span>
+                </div>
+              </div>
+              <div className="p-3.5 space-y-1">
+                <p className="text-[11px] text-[#8A6A2F] dark:text-[#C9A45C]">{item.category}</p>
+                <h3 className="font-serif-ar text-base font-bold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug line-clamp-1">
+                  {item.title}
+                </h3>
+              </div>
+            </button>
+          ))}
+        </div>
+      </section>
+
       {/* Secondary Quiet Links: Tasbeeh + Prayers + Community + Quick Surahs */}
       <section className="max-w-7xl mx-auto px-5 sm:px-8">
         <div className="border-t border-[#E5DFD3] dark:border-[#28362F] pt-12 grid grid-cols-1 lg:grid-cols-12 gap-10">
@@ -477,6 +528,54 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
           </div>
         </div>
       </section>
+
+      {/* Gallery Lightbox Modal */}
+      {lightboxItem && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setLightboxItem(null)}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-4xl w-full rounded-2xl overflow-hidden bg-[#FEFDF9] dark:bg-[#141E19] border border-[#E5DFD3] dark:border-[#2C3E36] shadow-2xl"
+          >
+            <div className="relative bg-[#070E0B] max-h-[68vh] overflow-hidden flex items-center justify-center">
+              <img
+                src={lightboxItem.src}
+                alt={lightboxItem.title}
+                className="w-full max-h-[68vh] object-contain"
+              />
+              <button
+                type="button"
+                onClick={() => setLightboxItem(null)}
+                aria-label="إغلاق المعاينة"
+                className="absolute top-3 left-3 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C]">{lightboxItem.category}</p>
+                <h3 className="font-serif-ar text-xl sm:text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                  {lightboxItem.title}
+                </h3>
+                <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">{lightboxItem.subtitle}</p>
+              </div>
+              <a
+                href={lightboxItem.src}
+                download={lightboxItem.downloadName}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-semibold shrink-0 transition-colors"
+              >
+                <Download className="w-4 h-4" />
+                تحميل الصورة
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

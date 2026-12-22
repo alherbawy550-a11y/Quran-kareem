@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 import { db } from '../lib/firebase';
+import { sanitizeYoutubeId } from '../lib/security';
 import { AdminTab, VideoLessonItem } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { ReligiousVideoPlayer } from './ReligiousVideoPlayer';
@@ -36,18 +37,20 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
           .map((s) => {
             const d = s.data();
             const ts = d.createdAt as { toMillis?: () => number } | undefined;
+            const safeYtId = sanitizeYoutubeId(String(d.youtubeId || ''));
             return {
               id: s.id,
               title: String(d.title || ''),
               instructor: String(d.instructor || ''),
               category: (d.category as VideoLessonItem['category']) || 'general',
-              youtubeId: String(d.youtubeId || ''),
+              youtubeId: safeYtId,
               durationLabel: String(d.durationLabel || 'درس مرئي'),
               description: String(d.description || ''),
               isDynamic: true,
               _ts: ts?.toMillis ? ts.toMillis() : 0,
             };
           })
+          .filter((row) => Boolean(row.youtubeId))
           .sort((a, b) => b._ts - a._ts)
           .map(({ _ts: _ignore, ...rest }) => rest);
         setDynamicVideos(rows);
@@ -198,7 +201,7 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
               >
                 <div className="relative aspect-video w-full bg-[#1C2722] overflow-hidden">
                   <img
-                    src={`https://img.youtube.com/vi/${video.youtubeId}/hqdefault.jpg`}
+                    src={`https://img.youtube.com/vi/${sanitizeYoutubeId(video.youtubeId)}/hqdefault.jpg`}
                     alt={video.title}
                     loading="lazy"
                     className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"

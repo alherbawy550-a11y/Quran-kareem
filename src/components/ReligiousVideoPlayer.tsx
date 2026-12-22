@@ -3,7 +3,9 @@ import {
   Bookmark,
   CheckCircle2,
   Circle,
+  Columns2,
   Gauge,
+  ListVideo,
   Maximize2,
   Minimize2,
   Moon,
@@ -11,13 +13,17 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Search,
   SkipBack,
   SkipForward,
   Trash2,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import { VideoLessonItem } from '../types/app';
+import { FEATURED_IMAGE_PATHS } from '../lib/quranApi';
+import { safeJsonParse, sanitizeYoutubeId } from '../lib/security';
 
 interface YTPlayerInstance {
   destroy: () => void;
@@ -189,8 +195,11 @@ function formatSeconds(sec: number): string {
 
 function readPositions(): Record<string, number> {
   try {
-    const raw = localStorage.getItem(POS_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, number>) : {};
+    const parsed = safeJsonParse<unknown>(localStorage.getItem(POS_STORAGE_KEY), {});
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, number>;
+    }
+    return {};
   } catch {
     return {};
   }
@@ -212,8 +221,11 @@ function savePosition(videoId: string, timeSec: number) {
 
 function readAllNotes(): Record<string, VideoTimestampNote[]> {
   try {
-    const raw = localStorage.getItem(NOTES_STORAGE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, VideoTimestampNote[]>) : {};
+    const parsed = safeJsonParse<unknown>(localStorage.getItem(NOTES_STORAGE_KEY), {});
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+      return parsed as Record<string, VideoTimestampNote[]>;
+    }
+    return {};
   } catch {
     return {};
   }
@@ -233,30 +245,6 @@ function saveVideoNotes(videoId: string, items: VideoTimestampNote[]) {
   }
 }
 
-const CornerOrnament: React.FC<{ className?: string }> = ({ className = '' }) => (
-  <svg
-    viewBox="0 0 36 36"
-    fill="none"
-    aria-hidden="true"
-    className={`w-6 h-6 pointer-events-none select-none ${className}`}
-  >
-    <path
-      d="M2 34V10C2 5.58 5.58 2 10 2H34"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-    />
-    <path
-      d="M7 22V12C7 9.24 9.24 7 12 7H22"
-      stroke="currentColor"
-      strokeWidth="1"
-      strokeOpacity="0.6"
-      strokeLinecap="round"
-    />
-    <circle cx="11" cy="11" r="1.6" fill="currentColor" />
-  </svg>
-);
-
 export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   video,
   queue,
@@ -272,6 +260,10 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   const playerRef = useRef<YTPlayerInstance | null>(null);
   const lastSavedSecRef = useRef(0);
   const sleepTimerModeRef = useRef<number | 'end' | 0>(0);
+  const hideControlsTimerRef = useRef<number | null>(null);
+  const activeItemRef = useRef<HTMLButtonElement | null>(null);
+
+  const safeVideoId = useMemo(() => sanitizeYoutubeId(video.youtubeId), [video.youtubeId]);
 
   const [hasStarted, setHasStarted] = useState(false);
   const [playerReady, setPlayerReady] = useState(false);
@@ -289,10 +281,12 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
   const [showSleepMenu, setShowSleepMenu] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
   const [sleepMode, setSleepMode] = useState<number | 'end' | 0>(0);
   const [sleepRemainingSec, setSleepRemainingSec] = useState(0);
   const [savedResumeSec, setSavedResumeSec] = useState(0);
   const [sideTab, setSideTab] = useState<'queue' | 'notes'>('queue');
+  const [queueFilter, setQueueFilter] = useState('');
   const [notes, setNotes] = useState<VideoTimestampNote[]>([]);
   const [noteDraft, setNoteDraft] = useState('');
   const [seekFeedback, setSeekFeedback] = useState<'back' | 'fwd' | null>(null);
@@ -304,6 +298,23 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   const prevVideo = currentIndex > 0 ? queue[currentIndex - 1] : null;
   const nextVideo =
     currentIndex >= 0 && currentIndex < queue.length - 1 ? queue[currentIndex + 1] : null;
+
+  const queueCompletedCount = useMemo(
+    () => queue.filter((item) => Boolean(completedLessons[item.id])).length,
+    [queue, completedLessons]
+  );
+  const queueProgressPct = queue.length > 0 ? Math.round((queueCompletedCount / queue.length) * 100) : 0;
+
+  const filteredQueue = useMemo(() => {
+    const q = queueFilter.trim().toLowerCase();
+    if (!q) return queue;
+    return queue.filter(
+      (item) =>
+        item.title.toLowerCase().includes(q) ||
+        item.instructor.toLowerCase().includes(q) ||
+        onGetCategoryLabel(item.category).toLowerCase().includes(q)
+    );
+  }, [queue, queueFilter, onGetCategoryLabel]);
 
   useEffect(() => {
     sleepTimerModeRef.current = sleepMode;
@@ -324,8 +335,44 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
     setPlayerReady(false);
     setShowSpeedMenu(false);
     setShowSleepMenu(false);
+    setControlsVisible(true);
     lastSavedSecRef.current = 0;
   }, [video.id]);
+
+  // Keep active episode scrolled smoothly into view inside side queue
+  useEffect(() => {
+    if (sideTab !== 'queue' || !activeItemRef.current) return;
+    activeItemRef.current.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, [video.id, sideTab]);
+
+  // Auto-hide controls gently during active playback
+  const revealControlsTemporarily = useCallback(() => {
+    setControlsVisible(true);
+    if (hideControlsTimerRef.current) {
+      window.clearTimeout(hideControlsTimerRef.current);
+    }
+    if (isPlaying && !showSpeedMenu && !showSleepMenu) {
+      hideControlsTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+      }, 3200);
+    }
+  }, [isPlaying, showSpeedMenu, showSleepMenu]);
+
+  useEffect(() => {
+    if (!isPlaying || showSpeedMenu || showSleepMenu || !hasStarted || embedError) {
+      setControlsVisible(true);
+      if (hideControlsTimerRef.current) {
+        window.clearTimeout(hideControlsTimerRef.current);
+      }
+      return;
+    }
+    revealControlsTemporarily();
+    return () => {
+      if (hideControlsTimerRef.current) {
+        window.clearTimeout(hideControlsTimerRef.current);
+      }
+    };
+  }, [isPlaying, showSpeedMenu, showSleepMenu, hasStarted, embedError, revealControlsTemporarily]);
 
   // Track fullscreen changes
   useEffect(() => {
@@ -381,10 +428,14 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   // Initialize YouTube IFrame Player once user starts playback
   useEffect(() => {
     if (!hasStarted || !playerHostRef.current) return;
+    if (!safeVideoId) {
+      setEmbedError(true);
+      return;
+    }
 
     let cancelled = false;
     const mountContainer = playerHostRef.current;
-    mountContainer.innerHTML = '';
+    mountContainer.replaceChildren();
     const innerTarget = document.createElement('div');
     mountContainer.appendChild(innerTarget);
 
@@ -395,7 +446,7 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
         playerRef.current = new YT.Player(innerTarget, {
           width: '100%',
           height: '100%',
-          videoId: video.youtubeId,
+          videoId: safeVideoId,
           host: 'https://www.youtube-nocookie.com',
           playerVars: {
             autoplay: 1,
@@ -473,9 +524,9 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
       }
       playerRef.current = null;
     };
-    // Intentionally re-create only when hasStarted or youtubeId changes
+    // Intentionally re-create only when hasStarted or video ID changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasStarted, video.youtubeId, video.id]);
+  }, [hasStarted, safeVideoId, video.id]);
 
   // Poll current playback time cleanly while ready
   useEffect(() => {
@@ -498,7 +549,7 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
       } catch {
         // ignore transient player read issues
       }
-    }, 500);
+    }, 450);
     return () => window.clearInterval(timer);
   }, [hasStarted, playerReady, video.id]);
 
@@ -514,7 +565,8 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
     } else {
       p.playVideo();
     }
-  }, [hasStarted, isPlaying]);
+    revealControlsTemporarily();
+  }, [hasStarted, isPlaying, revealControlsTemporarily]);
 
   const seekBy = useCallback(
     (delta: number) => {
@@ -524,14 +576,16 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
       p.seekTo(target, true);
       setCurrentTime(target);
       setSeekFeedback(delta < 0 ? 'back' : 'fwd');
+      revealControlsTemporarily();
       window.setTimeout(() => setSeekFeedback(null), 550);
     },
-    [duration, playerReady]
+    [duration, playerReady, revealControlsTemporarily]
   );
 
   const handleSeekInput = (val: number) => {
     setCurrentTime(val);
     playerRef.current?.seekTo(val, true);
+    revealControlsTemporarily();
   };
 
   const handleVolumeChange = (val: number) => {
@@ -613,7 +667,7 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
 
   const handleAddNote = (e: React.FormEvent) => {
     e.preventDefault();
-    const text = noteDraft.trim() || `نقطة مهمة عند الدقيقة ${formatSeconds(currentTime)}`;
+    const text = noteDraft.trim() || `فائدة عند الدقيقة ${formatSeconds(currentTime)}`;
     const nextItem: VideoTimestampNote = {
       id: `n_${Date.now()}`,
       timeSec: Math.floor(currentTime),
@@ -641,647 +695,737 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
     playerRef.current?.seekTo(sec, true);
     playerRef.current?.playVideo();
     setCurrentTime(sec);
+    revealControlsTemporarily();
   };
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const loadedPercent = Math.min(100, loadedFraction * 100);
 
   return (
-    <section
-      className={`rounded-2xl border border-[#C9A45C]/45 dark:border-[#C9A45C]/35 bg-[#FEFDF9] dark:bg-[#131C18] overflow-hidden transition-all ${
-        theaterMode ? 'ring-2 ring-[#C9A45C]/35' : ''
-      }`}
-    >
-      {/* Top Serene Scholarly Ribbon */}
-      <div className="px-5 py-2.5 border-b border-[#E5DFD3] dark:border-[#24322B] bg-gradient-to-l from-[#144535] via-[#10382B] to-[#0D2E23] text-[#FBF9F4] flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
-          <span className="font-quran text-base text-[#E2C27D] shrink-0">
-            بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ
-          </span>
-          <span className="hidden sm:inline text-[#C9A45C]/50">|</span>
-          <span className="hidden sm:inline text-[11px] text-[#DCE5DF] truncate">
-            {categoryLabel} · {video.durationLabel}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0 text-[11px]">
-          <button
-            type="button"
-            onClick={() => setAutoNext((v) => !v)}
-            className={`px-2.5 py-1 rounded border transition-colors ${
-              autoNext
-                ? 'border-[#C9A45C] bg-[#C9A45C]/20 text-[#F4DDA8]'
-                : 'border-white/20 text-[#DCE5DF] hover:border-white/40'
-            }`}
-          >
-            التالي تلقائياً: {autoNext ? 'مفعّل' : 'متوقف'}
-          </button>
-          <button
-            type="button"
-            onClick={() => setTheaterMode((v) => !v)}
-            className="hidden lg:inline-flex px-2.5 py-1 rounded border border-white/20 text-[#DCE5DF] hover:border-[#C9A45C] hover:text-[#F4DDA8] transition-colors"
-          >
-            {theaterMode ? 'الوضع العادي' : 'وضع التركيز'}
-          </button>
-        </div>
-      </div>
-
-      {/* Main Layout */}
-      <div className="grid grid-cols-1 lg:grid-cols-12">
-        {/* Player Column */}
-        <div className={theaterMode ? 'lg:col-span-12' : 'lg:col-span-8'}>
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+      {/* Main Cinema Player Column */}
+      <div className={`${theaterMode ? 'lg:col-span-12' : 'lg:col-span-8'} space-y-4`}>
+        <div
+          ref={stageRef}
+          onMouseMove={revealControlsTemporarily}
+          onMouseLeave={() => {
+            if (isPlaying && !showSpeedMenu && !showSleepMenu) setControlsVisible(false);
+          }}
+          className={`relative aspect-video w-full overflow-hidden rounded-2xl bg-[#070E0B] border border-[#243830] shadow-[0_24px_60px_-24px_rgba(8,26,19,0.55)] select-none group ${
+            isFullscreen ? 'rounded-none border-0 h-screen aspect-auto' : ''
+          }`}
+        >
+          {/* YouTube API Mount */}
           <div
-            ref={stageRef}
-            className="relative bg-[#070D0A] w-full flex flex-col justify-between select-none"
-          >
-            {/* Video Canvas */}
-            <div className="relative aspect-video w-full overflow-hidden bg-[#09120E]">
-              {/* Subtle Corner Ornaments */}
-              <CornerOrnament className="absolute top-3 right-3 text-[#C9A45C]/55 z-20" />
-              <CornerOrnament className="absolute top-3 left-3 -scale-x-100 text-[#C9A45C]/55 z-20" />
+            ref={playerHostRef}
+            className={`absolute inset-0 w-full h-full [&_iframe]:w-full [&_iframe]:h-full [&_iframe]:border-0 ${
+              hasStarted && !embedError ? 'block' : 'hidden'
+            }`}
+          />
 
-              {/* YouTube API Mount */}
-              <div
-                ref={playerHostRef}
-                className={`absolute inset-0 w-full h-full [&_iframe]:w-full [&_iframe]:h-full [&_iframe]:border-0 ${
-                  hasStarted && !embedError ? 'block' : 'hidden'
-                }`}
+          {/* Transparent click layer to toggle play/pause cleanly */}
+          {hasStarted && !embedError && (
+            <button
+              type="button"
+              aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
+              onClick={togglePlay}
+              onDoubleClick={toggleFullscreen}
+              className="absolute inset-0 z-10 cursor-pointer bg-transparent focus:outline-none"
+            />
+          )}
+
+          {/* Subtle center pause indicator when paused after start */}
+          {hasStarted && !isPlaying && !isBuffering && !embedError && (
+            <div className="absolute inset-0 z-10 pointer-events-none flex items-center justify-center bg-black/25 transition-opacity">
+              <div className="w-16 h-16 rounded-full bg-[#0C1D16]/75 backdrop-blur-md border border-[#C9A45C]/60 flex items-center justify-center shadow-2xl">
+                <Play className="w-7 h-7 fill-current text-[#F4DDA8] mr-[-2px]" />
+              </div>
+            </div>
+          )}
+
+          {/* Seek ±10s visual feedback */}
+          {seekFeedback && (
+            <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
+              <div className="px-4 py-2 rounded-full bg-black/75 backdrop-blur-md border border-[#C9A45C]/45 text-[#F4DDA8] text-xs font-semibold inline-flex items-center gap-1.5 tabular-nums">
+                {seekFeedback === 'back' ? (
+                  <>
+                    <RotateCcw className="w-4 h-4" />
+                    تراجع 10 ثوانٍ
+                  </>
+                ) : (
+                  <>
+                    <RotateCw className="w-4 h-4" />
+                    تقديم 10 ثوانٍ
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* Buffering spinner */}
+          {hasStarted && isBuffering && !embedError && (
+            <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center bg-black/25">
+              <div className="w-11 h-11 rounded-full border-2 border-white/20 border-t-[#C9A45C] animate-spin" />
+            </div>
+          )}
+
+          {/* Serene Cinema Poster Cover before start */}
+          {!hasStarted && !embedError && (
+            <div className="absolute inset-0 z-20 overflow-hidden">
+              <img
+                src={FEATURED_IMAGE_PATHS.lanternNight}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover opacity-35 scale-105 blur-[1px]"
               />
-
-              {/* Clickable transparent shield to toggle play/pause cleanly */}
-              {hasStarted && !embedError && (
-                <button
-                  type="button"
-                  aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
-                  onClick={togglePlay}
-                  className="absolute inset-0 z-10 cursor-pointer bg-transparent focus:outline-none"
+              {safeVideoId && (
+                <img
+                  src={`https://img.youtube.com/vi/${safeVideoId}/hqdefault.jpg`}
+                  alt={video.title}
+                  className="absolute inset-0 w-full h-full object-cover opacity-65 mix-blend-luminosity sm:mix-blend-normal"
                 />
               )}
+              <div className="absolute inset-0 bg-gradient-to-t from-[#06110C]/95 via-[#071510]/60 to-[#06110C]/45" />
 
-              {/* Seek ±10s visual feedback */}
-              {seekFeedback && (
-                <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center">
-                  <div className="px-4 py-2 rounded-full bg-black/75 border border-[#C9A45C]/50 text-[#F4DDA8] text-xs font-semibold inline-flex items-center gap-1.5 tabular-nums">
-                    {seekFeedback === 'back' ? (
-                      <>
-                        <RotateCcw className="w-4 h-4" />
-                        تراجع 10 ثوانٍ
-                      </>
-                    ) : (
-                      <>
-                        <RotateCw className="w-4 h-4" />
-                        تقديم 10 ثوانٍ
-                      </>
-                    )}
-                  </div>
-                </div>
-              )}
+              <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setHasStarted(true)}
+                  aria-label="تشغيل الدرس"
+                  className="w-20 h-20 rounded-full bg-white/15 hover:bg-[#144535]/90 backdrop-blur-md border border-[#E2C27D]/70 text-[#FBF9F4] flex items-center justify-center transition-all duration-300 hover:scale-105 shadow-[0_14px_38px_rgba(0,0,0,0.45)]"
+                >
+                  <Play className="w-8 h-8 fill-current mr-[-3px] text-[#F4DDA8]" />
+                </button>
 
-              {/* Buffering spinner */}
-              {hasStarted && isBuffering && !embedError && (
-                <div className="absolute inset-0 z-20 pointer-events-none flex items-center justify-center bg-black/25">
-                  <div className="w-11 h-11 rounded-full border-2 border-[#C9A45C]/30 border-t-[#C9A45C] animate-spin" />
-                </div>
-              )}
-
-              {/* Serene Poster Cover before playback */}
-              {!hasStarted && !embedError && (
-                <div className="absolute inset-0 z-20">
-                  <img
-                    src={`https://img.youtube.com/vi/${video.youtubeId}/hqdefault.jpg`}
-                    alt={video.title}
-                    className="w-full h-full object-cover scale-[1.02]"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#06110C]/95 via-[#0B1D16]/55 to-[#06110C]/50" />
-
-                  <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center gap-4">
+                <div className="max-w-xl space-y-1.5">
+                  <p className="text-[11px] font-medium text-[#E2C27D] tracking-wide">
+                    {categoryLabel} · {video.instructor} · {video.durationLabel}
+                  </p>
+                  <h2 className="font-serif-ar text-xl sm:text-3xl font-bold text-white leading-snug drop-shadow-md">
+                    {video.title}
+                  </h2>
+                  {savedResumeSec >= 5 && (
                     <button
                       type="button"
                       onClick={() => setHasStarted(true)}
-                      aria-label="تشغيل الدرس"
-                      className="group relative w-20 h-20 rounded-full bg-[#144535]/90 hover:bg-[#144535] border-2 border-[#C9A45C] text-[#FBF9F4] flex items-center justify-center transition-transform hover:scale-105 shadow-xl"
+                      className="mt-2 inline-flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#C9A45C] text-[#0D1A14] text-xs font-semibold tabular-nums hover:bg-[#DBB976] transition-colors shadow-lg"
                     >
-                      <Play className="w-8 h-8 fill-current mr-[-3px] text-[#F4DDA8]" />
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      استكمال من {formatSeconds(savedResumeSec)}
                     </button>
-
-                    <div className="max-w-lg space-y-1.5">
-                      <p className="text-[11px] font-medium text-[#E2C27D]">
-                        {video.instructor}
-                      </p>
-                      <h2 className="font-serif-ar text-xl sm:text-2xl font-bold text-white leading-snug drop-shadow">
-                        {video.title}
-                      </h2>
-                      {savedResumeSec >= 5 && (
-                        <button
-                          type="button"
-                          onClick={() => setHasStarted(true)}
-                          className="mt-2 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#C9A45C] text-[#101714] text-xs font-semibold tabular-nums hover:bg-[#D9B773] transition-colors"
-                        >
-                          <Play className="w-3.5 h-3.5 fill-current" />
-                          استكمال المشاهدة من {formatSeconds(savedResumeSec)}
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  )}
                 </div>
-              )}
-
-              {/* Embed Fallback Error — strictly inside platform */}
-              {embedError && (
-                <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-6 text-center bg-[#09120E] text-[#FBF9F4] gap-4">
-                  <img
-                    src={`https://img.youtube.com/vi/${video.youtubeId}/hqdefault.jpg`}
-                    alt=""
-                    className="absolute inset-0 w-full h-full object-cover opacity-20"
-                  />
-                  <div className="relative z-10 space-y-3 max-w-md">
-                    <p className="font-serif-ar text-xl font-bold text-[#F4DDA8]">
-                      تعذّر تشغيل هذا الدرس حالياً داخل المنصة
-                    </p>
-                    <p className="text-xs text-[#DCE5DF] leading-relaxed">
-                      يمكنك إعادة المحاولة أو الانتقال إلى الدرس التالي في قائمة التشغيل.
-                    </p>
-                    <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEmbedError(false);
-                          setHasStarted(false);
-                          window.setTimeout(() => setHasStarted(true), 80);
-                        }}
-                        className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-[#C9A45C] text-[#101714] text-xs font-semibold hover:bg-[#D9B773]"
-                      >
-                        <RotateCcw className="w-4 h-4" />
-                        إعادة المحاولة
-                      </button>
-                      {nextVideo && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEmbedError(false);
-                            onSelectVideo(nextVideo.id);
-                          }}
-                          className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-white/25 text-xs text-white hover:bg-white/10"
-                        >
-                          الدرس التالي
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Custom Serene Control Deck */}
-            <div className="bg-[#0B1712] border-t border-[#C9A45C]/30 px-4 py-3 space-y-2.5 text-[#F2EFE9]">
-              {/* Progress Scrub Bar */}
-              <div className="flex items-center gap-3" dir="ltr">
-                <span className="text-[11px] tabular-nums text-[#C9A45C] w-12 text-center shrink-0">
-                  {formatSeconds(currentTime)}
-                </span>
-
-                <div className="relative flex-1 h-4 flex items-center group">
-                  <div className="w-full h-1.5 rounded-full bg-white/15 overflow-hidden">
-                    <div
-                      className="h-full bg-white/20 transition-all"
-                      style={{ width: `${loadedPercent}%` }}
-                    />
-                  </div>
-                  <div
-                    className="absolute left-0 h-1.5 rounded-full bg-gradient-to-r from-[#2E7D63] to-[#C9A45C] pointer-events-none"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                  {/* Bookmark markers on scrub bar */}
-                  {duration > 0 &&
-                    notes.map((n) => {
-                      const pct = Math.max(0, Math.min(100, (n.timeSec / duration) * 100));
-                      return (
-                        <span
-                          key={n.id}
-                          title={`${formatSeconds(n.timeSec)} — ${n.text}`}
-                          className="absolute w-1.5 h-3 -translate-x-1/2 rounded-full bg-[#F4DDA8] pointer-events-none"
-                          style={{ left: `${pct}%` }}
-                        />
-                      );
-                    })}
-                  <input
-                    type="range"
-                    min={0}
-                    max={duration > 0 ? duration : 100}
-                    step={1}
-                    value={duration > 0 ? currentTime : 0}
-                    disabled={!playerReady || duration <= 0}
-                    onChange={(e) => handleSeekInput(Number(e.target.value))}
-                    aria-label="شريط التقدم"
-                    className="absolute inset-0 w-full opacity-0 cursor-pointer disabled:cursor-default"
-                  />
-                </div>
-
-                <span className="text-[11px] tabular-nums text-[#A9B1A9] w-12 text-center shrink-0">
-                  {duration > 0 ? formatSeconds(duration) : '--:--'}
-                </span>
               </div>
+            </div>
+          )}
 
-              {/* Control Buttons Row */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                {/* Transport Controls */}
-                <div className="flex items-center gap-1 sm:gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => prevVideo && onSelectVideo(prevVideo.id)}
-                    disabled={!prevVideo}
-                    aria-label="الدرس السابق"
-                    title="الدرس السابق"
-                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#DCE5DF] hover:bg-white/10 disabled:opacity-30 transition-colors"
-                  >
-                    <SkipForward className="w-4 h-4" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => seekBy(-10)}
-                    disabled={!playerReady}
-                    aria-label="رجوع 10 ثوانٍ"
-                    title="رجوع 10 ثوانٍ"
-                    className="h-8 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] text-[#DCE5DF] hover:bg-white/10 disabled:opacity-35 transition-colors tabular-nums"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>10</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={togglePlay}
-                    aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
-                    className="w-10 h-10 rounded-full bg-[#C9A45C] hover:bg-[#D9B773] text-[#0B1712] inline-flex items-center justify-center transition-colors shadow"
-                  >
-                    {isPlaying ? (
-                      <Pause className="w-4 h-4 fill-current" />
-                    ) : (
-                      <Play className="w-4 h-4 fill-current mr-[-2px]" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => seekBy(10)}
-                    disabled={!playerReady}
-                    aria-label="تقديم 10 ثوانٍ"
-                    title="تقديم 10 ثوانٍ"
-                    className="h-8 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] text-[#DCE5DF] hover:bg-white/10 disabled:opacity-35 transition-colors tabular-nums"
-                  >
-                    <span>10</span>
-                    <RotateCw className="w-3.5 h-3.5" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => nextVideo && onSelectVideo(nextVideo.id)}
-                    disabled={!nextVideo}
-                    aria-label="الدرس التالي"
-                    title="الدرس التالي"
-                    className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#DCE5DF] hover:bg-white/10 disabled:opacity-30 transition-colors"
-                  >
-                    <SkipBack className="w-4 h-4" />
-                  </button>
-                </div>
-
-                {/* Utility Controls */}
-                <div className="flex items-center gap-1.5 relative">
-                  {/* Volume */}
-                  <div className="hidden sm:flex items-center gap-1.5 pl-1">
-                    <button
-                      type="button"
-                      onClick={toggleMute}
-                      aria-label={muted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
-                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-[#DCE5DF] hover:bg-white/10 transition-colors"
-                    >
-                      {muted || volume === 0 ? (
-                        <VolumeX className="w-4 h-4 text-[#C9A45C]" />
-                      ) : (
-                        <Volume2 className="w-4 h-4" />
-                      )}
-                    </button>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      value={muted ? 0 : volume}
-                      onChange={(e) => handleVolumeChange(Number(e.target.value))}
-                      aria-label="مستوى الصوت"
-                      className="w-16 accent-[#C9A45C] cursor-pointer"
-                    />
-                  </div>
-
-                  {/* Playback Speed */}
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSpeedMenu((v) => !v);
-                        setShowSleepMenu(false);
-                      }}
-                      className="h-8 px-2.5 rounded-lg border border-white/15 hover:border-[#C9A45C]/60 inline-flex items-center gap-1 text-[11px] font-medium text-[#DCE5DF] tabular-nums"
-                      title="سرعة التشغيل"
-                    >
-                      <Gauge className="w-3.5 h-3.5 text-[#C9A45C]" />
-                      <span>{speed}×</span>
-                    </button>
-                    {showSpeedMenu && (
-                      <div className="absolute bottom-10 left-0 z-40 w-28 rounded-xl border border-[#C9A45C]/40 bg-[#0F1F18] p-1 shadow-xl space-y-0.5">
-                        {SPEED_OPTIONS.map((rate) => (
-                          <button
-                            key={rate}
-                            type="button"
-                            onClick={() => handleSpeedSelect(rate)}
-                            className={`w-full text-center py-1.5 rounded-lg text-xs tabular-nums transition-colors ${
-                              speed === rate
-                                ? 'bg-[#C9A45C] text-[#0B1712] font-semibold'
-                                : 'text-[#DCE5DF] hover:bg-white/10'
-                            }`}
-                          >
-                            {rate}×
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Sleep Timer */}
-                  <div className="relative">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowSleepMenu((v) => !v);
-                        setShowSpeedMenu(false);
-                      }}
-                      className={`h-8 px-2.5 rounded-lg border inline-flex items-center gap-1 text-[11px] font-medium tabular-nums transition-colors ${
-                        sleepMode !== 0
-                          ? 'border-[#C9A45C] bg-[#C9A45C]/20 text-[#F4DDA8]'
-                          : 'border-white/15 hover:border-[#C9A45C]/60 text-[#DCE5DF]'
-                      }`}
-                      title="مؤقت الإيقاف التلقائي"
-                    >
-                      <Moon className="w-3.5 h-3.5" />
-                      <span className="hidden sm:inline">
-                        {sleepMode === 'end'
-                          ? 'آخر الدرس'
-                          : sleepRemainingSec > 0
-                            ? formatSeconds(sleepRemainingSec)
-                            : 'مؤقت'}
-                      </span>
-                    </button>
-                    {showSleepMenu && (
-                      <div className="absolute bottom-10 left-0 z-40 w-40 rounded-xl border border-[#C9A45C]/40 bg-[#0F1F18] p-1 shadow-xl space-y-0.5">
-                        <p className="px-2.5 py-1 text-[10px] text-[#C9A45C]">
-                          إيقاف الدرس تلقائياً
-                        </p>
-                        {SLEEP_OPTIONS.map((opt) => (
-                          <button
-                            key={String(opt.value)}
-                            type="button"
-                            onClick={() => {
-                              setSleepMode(opt.value);
-                              setShowSleepMenu(false);
-                            }}
-                            className={`w-full text-right px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
-                              sleepMode === opt.value
-                                ? 'bg-[#C9A45C] text-[#0B1712] font-semibold'
-                                : 'text-[#DCE5DF] hover:bg-white/10'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Quick Bookmark Current Time */}
+          {/* Embed Fallback Error — strictly inside platform */}
+          {embedError && (
+            <div className="absolute inset-0 z-30 flex flex-col items-center justify-center p-6 text-center bg-[#09120E] text-[#FBF9F4] gap-4">
+              <img
+                src={FEATURED_IMAGE_PATHS.lanternNight}
+                alt=""
+                aria-hidden="true"
+                className="absolute inset-0 w-full h-full object-cover opacity-20"
+              />
+              <div className="relative z-10 space-y-3 max-w-md">
+                <p className="font-serif-ar text-xl font-bold text-[#F4DDA8]">
+                  تعذّر تشغيل هذا الدرس حالياً داخل المنصة
+                </p>
+                <p className="text-xs text-[#DCE5DF] leading-relaxed">
+                  يمكنك إعادة المحاولة أو الانتقال إلى الدرس التالي من قائمة التشغيل.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => {
-                      setSideTab('notes');
-                      if (!noteDraft.trim() && currentTime >= 1) {
-                        setNoteDraft(`فائدة عند ${formatSeconds(currentTime)}`);
-                      }
+                      setEmbedError(false);
+                      setHasStarted(false);
+                      window.setTimeout(() => setHasStarted(true), 80);
                     }}
-                    title="حفظ فائدة بالوقت الحالي"
-                    className="h-8 px-2.5 rounded-lg border border-white/15 hover:border-[#C9A45C]/60 inline-flex items-center gap-1 text-[11px] text-[#DCE5DF]"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl bg-[#C9A45C] text-[#101714] text-xs font-semibold hover:bg-[#DBB976]"
                   >
-                    <Bookmark className="w-3.5 h-3.5 text-[#C9A45C]" />
-                    <span className="hidden md:inline">فائدة</span>
+                    <RotateCcw className="w-4 h-4" />
+                    إعادة المحاولة
                   </button>
-
-                  {/* Fullscreen */}
-                  <button
-                    type="button"
-                    onClick={toggleFullscreen}
-                    aria-label={isFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
-                    className="w-8 h-8 rounded-lg border border-white/15 hover:border-[#C9A45C]/60 inline-flex items-center justify-center text-[#DCE5DF]"
-                  >
-                    {isFullscreen ? (
-                      <Minimize2 className="w-3.5 h-3.5" />
-                    ) : (
-                      <Maximize2 className="w-3.5 h-3.5" />
-                    )}
-                  </button>
+                  {nextVideo && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEmbedError(false);
+                        onSelectVideo(nextVideo.id);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl border border-white/25 text-xs text-white hover:bg-white/10"
+                    >
+                      الدرس التالي
+                    </button>
+                  )}
                 </div>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Below-Player Lesson Summary & Action Strip */}
-          <div className="p-5 sm:p-6 border-t lg:border-t-0 border-[#E5DFD3] dark:border-[#24322B] space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
-              <div className="space-y-1.5 min-w-0">
-                <p className="text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C]">
-                  {categoryLabel} · {video.durationLabel}
-                  {video.isDynamic ? ' · مضاف من الإدارة' : ''}
-                </p>
-                <h2 className="font-serif-ar text-2xl sm:text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug">
-                  {video.title}
-                </h2>
-                <p className="text-xs font-semibold text-[#144535] dark:text-[#A9C9BC]">
-                  {video.instructor}
-                </p>
+          {/* Auto-Hiding Frosted Floating Control Deck */}
+          {hasStarted && !embedError && (
+            <div
+              className={`absolute inset-x-0 bottom-0 z-20 p-3 sm:p-4 bg-gradient-to-t from-black/90 via-black/55 to-transparent transition-opacity duration-300 ${
+                controlsVisible ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+              }`}
+            >
+              <div className="rounded-xl bg-[#0B1712]/75 backdrop-blur-md border border-white/12 px-3 sm:px-4 py-2.5 space-y-2 text-[#F2EFE9]">
+                {/* Slim Gold-Emerald Scrub Bar */}
+                <div className="flex items-center gap-3" dir="ltr">
+                  <span className="text-[11px] tabular-nums text-[#E2C27D] w-11 text-center shrink-0">
+                    {formatSeconds(currentTime)}
+                  </span>
+
+                  <div className="relative flex-1 h-4 flex items-center">
+                    <div className="w-full h-1 rounded-full bg-white/20 overflow-hidden">
+                      <div
+                        className="h-full bg-white/30 transition-all"
+                        style={{ width: `${loadedPercent}%` }}
+                      />
+                    </div>
+                    <div
+                      className="absolute left-0 h-1 rounded-full bg-gradient-to-r from-[#349473] to-[#E2C27D] pointer-events-none"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                    <span
+                      className="absolute w-3 h-3 -translate-x-1/2 rounded-full bg-[#F4DDA8] shadow pointer-events-none transition-transform group-hover:scale-110"
+                      style={{ left: `${progressPercent}%` }}
+                    />
+                    {duration > 0 &&
+                      notes.map((n) => {
+                        const pct = Math.max(0, Math.min(100, (n.timeSec / duration) * 100));
+                        return (
+                          <span
+                            key={n.id}
+                            title={`${formatSeconds(n.timeSec)} — ${n.text}`}
+                            className="absolute w-1 h-2.5 -translate-x-1/2 rounded-full bg-white pointer-events-none"
+                            style={{ left: `${pct}%` }}
+                          />
+                        );
+                      })}
+                    <input
+                      type="range"
+                      min={0}
+                      max={duration > 0 ? duration : 100}
+                      step={1}
+                      value={duration > 0 ? currentTime : 0}
+                      disabled={!playerReady || duration <= 0}
+                      onChange={(e) => handleSeekInput(Number(e.target.value))}
+                      aria-label="شريط التقدم"
+                      className="absolute inset-0 w-full opacity-0 cursor-pointer disabled:cursor-default"
+                    />
+                  </div>
+
+                  <span className="text-[11px] tabular-nums text-white/75 w-11 text-center shrink-0">
+                    {duration > 0 ? formatSeconds(duration) : '--:--'}
+                  </span>
+                </div>
+
+                {/* Controls Row */}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {/* Transport Controls */}
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => prevVideo && onSelectVideo(prevVideo.id)}
+                      disabled={!prevVideo}
+                      aria-label="الدرس السابق"
+                      title="الدرس السابق"
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-white/85 hover:bg-white/10 disabled:opacity-30 transition-colors"
+                    >
+                      <SkipForward className="w-4 h-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => seekBy(-10)}
+                      disabled={!playerReady}
+                      aria-label="رجوع 10 ثوانٍ"
+                      className="h-8 px-1.5 rounded-lg inline-flex items-center gap-0.5 text-[11px] text-white/85 hover:bg-white/10 disabled:opacity-35 tabular-nums"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>10</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={togglePlay}
+                      aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
+                      className="w-9 h-9 rounded-full bg-[#C9A45C] hover:bg-[#DBB976] text-[#0B1712] inline-flex items-center justify-center transition-colors shadow"
+                    >
+                      {isPlaying ? (
+                        <Pause className="w-4 h-4 fill-current" />
+                      ) : (
+                        <Play className="w-4 h-4 fill-current mr-[-2px]" />
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => seekBy(10)}
+                      disabled={!playerReady}
+                      aria-label="تقديم 10 ثوانٍ"
+                      className="h-8 px-1.5 rounded-lg inline-flex items-center gap-0.5 text-[11px] text-white/85 hover:bg-white/10 disabled:opacity-35 tabular-nums"
+                    >
+                      <span>10</span>
+                      <RotateCw className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => nextVideo && onSelectVideo(nextVideo.id)}
+                      disabled={!nextVideo}
+                      aria-label="الدرس التالي"
+                      title="الدرس التالي"
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-white/85 hover:bg-white/10 disabled:opacity-30 transition-colors"
+                    >
+                      <SkipBack className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {/* Utility Controls */}
+                  <div className="flex items-center gap-1 relative">
+                    <div className="hidden sm:flex items-center gap-1.5 pl-1">
+                      <button
+                        type="button"
+                        onClick={toggleMute}
+                        aria-label={muted ? 'إلغاء كتم الصوت' : 'كتم الصوت'}
+                        className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-white/85 hover:bg-white/10"
+                      >
+                        {muted || volume === 0 ? (
+                          <VolumeX className="w-4 h-4 text-[#E2C27D]" />
+                        ) : (
+                          <Volume2 className="w-4 h-4" />
+                        )}
+                      </button>
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        value={muted ? 0 : volume}
+                        onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                        aria-label="مستوى الصوت"
+                        className="w-16 accent-[#C9A45C] cursor-pointer"
+                      />
+                    </div>
+
+                    {/* Speed */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSpeedMenu((v) => !v);
+                          setShowSleepMenu(false);
+                        }}
+                        className="h-8 px-2 rounded-lg hover:bg-white/10 inline-flex items-center gap-1 text-[11px] font-medium text-white/90 tabular-nums"
+                        title="سرعة التشغيل"
+                      >
+                        <Gauge className="w-3.5 h-3.5 text-[#E2C27D]" />
+                        <span>{speed}×</span>
+                      </button>
+                      {showSpeedMenu && (
+                        <div className="absolute bottom-10 left-0 z-40 w-24 rounded-xl border border-white/15 bg-[#0D1A14]/95 backdrop-blur-lg p-1 shadow-2xl space-y-0.5">
+                          {SPEED_OPTIONS.map((rate) => (
+                            <button
+                              key={rate}
+                              type="button"
+                              onClick={() => handleSpeedSelect(rate)}
+                              className={`w-full text-center py-1.5 rounded-lg text-xs tabular-nums transition-colors ${
+                                speed === rate
+                                  ? 'bg-[#C9A45C] text-[#0B1712] font-semibold'
+                                  : 'text-[#DCE5DF] hover:bg-white/10'
+                              }`}
+                            >
+                              {rate}×
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Sleep Timer */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowSleepMenu((v) => !v);
+                          setShowSpeedMenu(false);
+                        }}
+                        className={`h-8 px-2 rounded-lg inline-flex items-center gap-1 text-[11px] font-medium tabular-nums transition-colors ${
+                          sleepMode !== 0
+                            ? 'bg-[#C9A45C]/25 text-[#F4DDA8]'
+                            : 'text-white/90 hover:bg-white/10'
+                        }`}
+                        title="مؤقت الإيقاف التلقائي"
+                      >
+                        <Moon className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">
+                          {sleepMode === 'end'
+                            ? 'آخر الدرس'
+                            : sleepRemainingSec > 0
+                              ? formatSeconds(sleepRemainingSec)
+                              : 'مؤقت'}
+                        </span>
+                      </button>
+                      {showSleepMenu && (
+                        <div className="absolute bottom-10 left-0 z-40 w-36 rounded-xl border border-white/15 bg-[#0D1A14]/95 backdrop-blur-lg p-1 shadow-2xl space-y-0.5">
+                          <p className="px-2.5 py-1 text-[10px] text-[#E2C27D]">
+                            إيقاف تلقائي
+                          </p>
+                          {SLEEP_OPTIONS.map((opt) => (
+                            <button
+                              key={String(opt.value)}
+                              type="button"
+                              onClick={() => {
+                                setSleepMode(opt.value);
+                                setShowSleepMenu(false);
+                              }}
+                              className={`w-full text-right px-2.5 py-1.5 rounded-lg text-xs transition-colors ${
+                                sleepMode === opt.value
+                                  ? 'bg-[#C9A45C] text-[#0B1712] font-semibold'
+                                  : 'text-[#DCE5DF] hover:bg-white/10'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Theater Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => setTheaterMode((v) => !v)}
+                      title={theaterMode ? 'إظهار القائمة الجانبية' : 'وضع السينما العريض'}
+                      aria-label={theaterMode ? 'الوضع العادي' : 'وضع السينما'}
+                      className={`hidden lg:inline-flex w-8 h-8 rounded-lg items-center justify-center transition-colors ${
+                        theaterMode ? 'bg-[#C9A45C]/25 text-[#F4DDA8]' : 'text-white/85 hover:bg-white/10'
+                      }`}
+                    >
+                      <Columns2 className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* Fullscreen */}
+                    <button
+                      type="button"
+                      onClick={toggleFullscreen}
+                      aria-label={isFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة'}
+                      className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-white/85 hover:bg-white/10"
+                    >
+                      {isFullscreen ? (
+                        <Minimize2 className="w-3.5 h-3.5" />
+                      ) : (
+                        <Maximize2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+                  </div>
+                </div>
               </div>
+            </div>
+          )}
+        </div>
 
+        {/* Clean Info Card Below Cinema Stage */}
+        <div className="rounded-2xl border border-[#E5DFD3] dark:border-[#24322B] bg-white dark:bg-[#17211C] p-5 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div className="space-y-1.5 min-w-0">
+              <p className="text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C]">
+                {categoryLabel} · {video.durationLabel}
+                {video.isDynamic ? ' · مضاف من الإدارة' : ''}
+              </p>
+              <h2 className="font-serif-ar text-2xl sm:text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug">
+                {video.title}
+              </h2>
+              <p className="text-xs font-semibold text-[#144535] dark:text-[#A9C9BC]">
+                {video.instructor}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
                 onClick={onToggleDone}
-                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-xs font-medium transition-colors shrink-0 ${
+                className={`inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-xs font-medium transition-colors ${
                   isDone
                     ? 'bg-[#144535] text-white dark:bg-[#2E7D63]'
                     : 'border border-[#144535] text-[#144535] hover:bg-[#144535]/5 dark:border-[#C9A45C] dark:text-[#C9A45C] dark:hover:bg-[#C9A45C]/10'
                 }`}
               >
                 {isDone ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
-                {isDone ? 'تمت مشاهدة الدرس' : 'تحديد كمكتمل'}
+                {isDone ? 'مكتمل' : 'تحديد كمكتمل'}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSideTab('notes');
+                  if (!noteDraft.trim() && currentTime >= 1) {
+                    setNoteDraft(`فائدة عند ${formatSeconds(currentTime)}`);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#E5DFD3] dark:border-[#2C3E36] text-xs text-[#1B1E1C] dark:text-[#E8E4DC] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2B25] transition-colors"
+              >
+                <Bookmark className="w-3.5 h-3.5 text-[#8A6A2F] dark:text-[#C9A45C]" />
+                حفظ فائدة
               </button>
             </div>
+          </div>
 
-            {video.description && (
-              <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
-                {video.description}
-              </p>
-            )}
+          {video.description && (
+            <p className="text-sm leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
+              {video.description}
+            </p>
+          )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E5DFD3] dark:border-[#24322B] text-xs">
-              <p className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
-                اختصارات لوحة المفاتيح: المسافة تشغيل/إيقاف · الأسهم ±10ث · M كتم · F ملء الشاشة
-              </p>
-              <span className="text-[11px] font-medium text-[#144535] dark:text-[#A9C9BC]">
-                مشاهدة حصرية داخل منصة مشكاة
-              </span>
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-[#E5DFD3] dark:border-[#24322B] text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => setAutoNext((v) => !v)}
+                className={`font-medium transition-colors ${
+                  autoNext
+                    ? 'text-[#144535] dark:text-[#84C9AF]'
+                    : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                التشغيل التلقائي للتالي: {autoNext ? 'مفعّل' : 'متوقف'}
+              </button>
+              <span className="hidden sm:inline opacity-40">·</span>
+              <span className="hidden sm:inline">مسافة: تشغيل/إيقاف · الأسهم: ±10ث · F: ملء الشاشة</span>
             </div>
+            <span className="font-medium text-[#144535] dark:text-[#A9C9BC]">
+              مشاهدة داخلية آمنة عبر منصة مشكاة
+            </span>
           </div>
         </div>
+      </div>
 
-        {/* Side Panel: Up Next Queue & Timestamped Study Notes */}
-        <aside
-          className={`${
-            theaterMode
-              ? 'lg:col-span-12 border-t'
-              : 'lg:col-span-4 border-t lg:border-t-0 lg:border-r'
-          } border-[#E5DFD3] dark:border-[#24322B] bg-[#FAF7F0] dark:bg-[#101814] flex flex-col`}
-        >
-          <div className="grid grid-cols-2 border-b border-[#E5DFD3] dark:border-[#24322B]">
+      {/* Overhauled Modern Side Playlist Panel */}
+      <aside
+        className={`${
+          theaterMode ? 'lg:col-span-12' : 'lg:col-span-4'
+        } rounded-2xl border border-[#E5DFD3] dark:border-[#24322B] bg-white dark:bg-[#17211C] overflow-hidden flex flex-col`}
+      >
+        {/* Top Segmented Tabs + Progress Bar */}
+        <div className="p-3.5 border-b border-[#E5DFD3] dark:border-[#24322B] space-y-3 bg-[#FAF7F0] dark:bg-[#131C18]">
+          <div className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#EFEAE0] dark:bg-[#0E1612]">
             <button
               type="button"
               onClick={() => setSideTab('queue')}
-              className={`py-3 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-all ${
                 sideTab === 'queue'
-                  ? 'bg-white dark:bg-[#17211C] text-[#144535] dark:text-[#E2C27D] border-b-2 border-[#144535] dark:border-[#C9A45C]'
+                  ? 'bg-white dark:bg-[#1B2922] text-[#144535] dark:text-[#E2C27D] shadow-sm'
                   : 'text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9]'
               }`}
             >
-              قائمة التشغيل ({queue.length})
+              <ListVideo className="w-3.5 h-3.5" />
+              القائمة ({queue.length})
             </button>
             <button
               type="button"
               onClick={() => setSideTab('notes')}
-              className={`py-3 text-xs font-semibold transition-colors ${
+              className={`inline-flex items-center justify-center gap-1.5 py-2 rounded-lg text-xs font-semibold transition-all ${
                 sideTab === 'notes'
-                  ? 'bg-white dark:bg-[#17211C] text-[#144535] dark:text-[#E2C27D] border-b-2 border-[#144535] dark:border-[#C9A45C]'
+                  ? 'bg-white dark:bg-[#1B2922] text-[#144535] dark:text-[#E2C27D] shadow-sm'
                   : 'text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9]'
               }`}
             >
-              فوائد وعلامات ({notes.length})
+              <Bookmark className="w-3.5 h-3.5" />
+              فوائدي ({notes.length})
             </button>
           </div>
 
-          {sideTab === 'queue' ? (
-            <div className="p-3 space-y-2 max-h-[470px] overflow-y-auto">
-              {queue.map((item, idx) => {
+          {sideTab === 'queue' && (
+            <>
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-[#5C615B] dark:text-[#A9B1A9]">تقدمك في القائمة</span>
+                  <span className="font-semibold text-[#144535] dark:text-[#E2C27D] tabular-nums">
+                    {queueCompletedCount} / {queue.length} ({queueProgressPct}%)
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-[#E5DFD3] dark:bg-[#24322B] overflow-hidden">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-l from-[#C9A45C] to-[#144535] dark:to-[#2E7D63] transition-all duration-500"
+                    style={{ width: `${queueProgressPct}%` }}
+                  />
+                </div>
+              </div>
+
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={queueFilter}
+                  onChange={(e) => setQueueFilter(e.target.value)}
+                  placeholder="ابحث داخل القائمة..."
+                  className="w-full pr-8 pl-7 py-2 text-xs rounded-lg border border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#101814] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/35"
+                />
+                {queueFilter && (
+                  <button
+                    type="button"
+                    onClick={() => setQueueFilter('')}
+                    aria-label="مسح البحث"
+                    className="absolute left-2 top-1/2 -translate-y-1/2 text-[#5C615B] hover:text-[#1B1E1C] dark:hover:text-white"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        {sideTab === 'queue' ? (
+          <div className="p-2.5 space-y-1.5 max-h-[540px] overflow-y-auto">
+            {filteredQueue.length === 0 ? (
+              <p className="text-center text-xs text-[#5C615B] dark:text-[#A9B1A9] py-10">
+                لا توجد مقاطع مطابقة للبحث داخل القائمة.
+              </p>
+            ) : (
+              filteredQueue.map((item) => {
                 const active = item.id === video.id;
                 const watched = Boolean(completedLessons[item.id]);
+                const thumbId = sanitizeYoutubeId(item.youtubeId);
                 return (
                   <button
                     key={item.id}
+                    ref={active ? activeItemRef : undefined}
                     type="button"
                     onClick={() => {
                       setHasStarted(true);
                       onSelectVideo(item.id);
                     }}
-                    className={`w-full text-right flex items-start gap-2.5 p-2 rounded-xl border transition-colors ${
+                    className={`w-full text-right flex items-center gap-3 p-2 rounded-xl border transition-all relative overflow-hidden ${
                       active
-                        ? 'border-[#144535] dark:border-[#C9A45C] bg-white dark:bg-[#1B2721]'
-                        : 'border-transparent hover:border-[#E5DFD3] dark:hover:border-[#28362F] hover:bg-white/70 dark:hover:bg-[#17211C]'
+                        ? 'border-[#144535]/50 dark:border-[#C9A45C]/60 bg-[#144535]/[0.06] dark:bg-[#2E7D63]/18 shadow-sm'
+                        : 'border-transparent hover:bg-[#FAF7F0] dark:hover:bg-[#1C2822]'
                     }`}
                   >
-                    <div className="relative w-24 aspect-video rounded-lg overflow-hidden bg-[#1C2722] shrink-0">
-                      <img
-                        src={`https://img.youtube.com/vi/${item.youtubeId}/hqdefault.jpg`}
-                        alt={item.title}
-                        loading="lazy"
-                        className="w-full h-full object-cover"
+                    {active && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute right-0 inset-y-2 w-1 rounded-full bg-[#144535] dark:bg-[#C9A45C]"
                       />
-                      <span className="absolute bottom-1 right-1 px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white tabular-nums">
-                        {idx + 1}
+                    )}
+                    <div className="relative w-24 aspect-video rounded-lg overflow-hidden bg-[#1C2722] shrink-0">
+                      {thumbId && (
+                        <img
+                          src={`https://img.youtube.com/vi/${thumbId}/hqdefault.jpg`}
+                          alt=""
+                          loading="lazy"
+                          className="w-full h-full object-cover"
+                        />
+                      )}
+                      <div
+                        className={`absolute inset-0 flex items-center justify-center ${
+                          active ? 'bg-black/45' : 'bg-black/20'
+                        }`}
+                      >
+                        {active ? (
+                          <span className="w-7 h-7 rounded-full bg-[#C9A45C] text-[#0B1712] flex items-center justify-center shadow">
+                            <Play className="w-3.5 h-3.5 fill-current mr-[-1px]" />
+                          </span>
+                        ) : null}
+                      </div>
+                      <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-[9px] text-white tabular-nums">
+                        {item.durationLabel}
                       </span>
                     </div>
-                    <div className="min-w-0 flex-1 space-y-0.5">
-                      <p className="text-[11px] text-[#8A6A2F] dark:text-[#C9A45C] flex items-center justify-between gap-1">
-                        <span className="truncate">{onGetCategoryLabel(item.category)}</span>
-                        {watched && <CheckCircle2 className="w-3 h-3 shrink-0 text-[#144535] dark:text-[#84C9AF]" />}
-                      </p>
-                      <p className="text-xs font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] line-clamp-2 leading-snug">
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <p className="text-[12.5px] font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug line-clamp-2">
                         {item.title}
                       </p>
-                      <p className="text-[10px] text-[#5C615B] dark:text-[#A9B1A9] truncate">
-                        {item.instructor}
-                      </p>
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-[#5C615B] dark:text-[#A9B1A9] truncate">
+                          {item.instructor}
+                        </span>
+                        {watched && (
+                          <span className="inline-flex items-center gap-0.5 text-[#144535] dark:text-[#84C9AF] shrink-0 font-medium">
+                            <CheckCircle2 className="w-3 h-3" />
+                            مكتمل
+                          </span>
+                        )}
+                      </div>
+                      {active && (
+                        <p className="text-[10px] font-semibold text-[#8A6A2F] dark:text-[#E2C27D]">
+                          يُعرض الآن · {onGetCategoryLabel(item.category)}
+                        </p>
+                      )}
                     </div>
                   </button>
                 );
-              })}
-            </div>
-          ) : (
-            <div className="p-4 flex flex-col gap-4 max-h-[470px] overflow-y-auto">
-              <form onSubmit={handleAddNote} className="space-y-2">
-                <div className="flex items-center justify-between text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
-                  <span>تدوين فائدة عند الدقيقة</span>
-                  <span className="font-semibold text-[#144535] dark:text-[#C9A45C] tabular-nums">
-                    {formatSeconds(currentTime)}
-                  </span>
-                </div>
-                <textarea
-                  rows={2}
+              })
+            )}
+          </div>
+        ) : (
+          <div className="p-3.5 space-y-3 max-h-[540px] overflow-y-auto">
+            <form onSubmit={handleAddNote} className="space-y-2">
+              <div className="flex items-center justify-between text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
+                <span>إضافة فائدة مرتبطة بالوقت</span>
+                <span className="tabular-nums font-semibold text-[#8A6A2F] dark:text-[#E2C27D]">
+                  {formatSeconds(currentTime)}
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  maxLength={240}
                   value={noteDraft}
                   onChange={(e) => setNoteDraft(e.target.value)}
-                  maxLength={240}
-                  placeholder="اكتب الفائدة أو الآية أو القاعدة المذكورة في هذا الموضع..."
-                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/35"
+                  placeholder="اكتب ملاحظتك أو الآية هنا..."
+                  className="flex-1 px-3 py-2 text-xs rounded-lg border border-[#E5DFD3] dark:border-[#28362F] bg-[#FAF7F0] dark:bg-[#101814] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/35"
                 />
                 <button
                   type="submit"
-                  className="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
+                  className="px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium shrink-0"
                 >
-                  <Bookmark className="w-3.5 h-3.5" />
-                  حفظ الفائدة مع الوقت
+                  حفظ
                 </button>
-              </form>
+              </div>
+            </form>
 
-              {notes.length === 0 ? (
-                <p className="text-xs text-center text-[#5C615B] dark:text-[#A9B1A9] py-6 leading-relaxed">
-                  لم تحفظ فوائد لهذا الدرس بعد. أثناء المشاهدة اكتب أي ملاحظة وسيُحفظ موضعها الزمني تلقائياً للرجوع إليها بضغطة واحدة.
-                </p>
-              ) : (
-                <div className="space-y-2">
-                  {notes.map((n) => (
-                    <div
-                      key={n.id}
-                      className="rounded-lg border border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#17211C] p-3 flex items-start justify-between gap-2"
+            {notes.length === 0 ? (
+              <p className="text-center text-xs text-[#5C615B] dark:text-[#A9B1A9] py-8 leading-relaxed">
+                لا توجد فوائد محفوظة لهذا الدرس بعد. اضغط «حفظ» لتوثيق الدقيقة الحالية والعودة إليها لاحقاً.
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {notes.map((n) => (
+                  <div
+                    key={n.id}
+                    className="flex items-start gap-2.5 p-2.5 rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FAF7F0] dark:bg-[#121B17]"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleJumpToNote(n.timeSec)}
+                      className="px-2 py-1 rounded-lg bg-[#144535] dark:bg-[#2E7D63] text-white text-[11px] font-medium tabular-nums shrink-0 hover:opacity-90"
                     >
-                      <button
-                        type="button"
-                        onClick={() => handleJumpToNote(n.timeSec)}
-                        className="text-right space-y-1 flex-1 min-w-0"
-                      >
-                        <span className="inline-block text-[10px] font-semibold px-2 py-0.5 rounded bg-[#144535]/10 dark:bg-[#C9A45C]/15 text-[#144535] dark:text-[#E2C27D] tabular-nums">
-                          {formatSeconds(n.timeSec)}
-                        </span>
-                        <p className="text-xs text-[#1B1E1C] dark:text-[#F2EFE9] leading-relaxed">
-                          {n.text}
-                        </p>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteNote(n.id)}
-                        aria-label="حذف الفائدة"
-                        className="text-[#8E948E] hover:text-red-600 dark:hover:text-red-400 p-1 shrink-0"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </aside>
-      </div>
-    </section>
+                      {formatSeconds(n.timeSec)}
+                    </button>
+                    <p className="flex-1 text-xs text-[#1B1E1C] dark:text-[#E8E4DC] leading-relaxed">
+                      {n.text}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteNote(n.id)}
+                      aria-label="حذف الفائدة"
+                      className="p-1 text-[#5C615B] hover:text-red-600 dark:hover:text-red-400"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </aside>
+    </div>
   );
 };

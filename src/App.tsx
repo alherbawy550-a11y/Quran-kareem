@@ -243,6 +243,7 @@ function AppShell() {
             onOpenSurah={handleOpenSurah}
             onTestReminder={triggerReminder}
             onOpenAdmin={handleOpenAdmin}
+            onNavigate={setActiveTab}
           />
         )}
         {activeTab === 'admin' && (
