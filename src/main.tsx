@@ -5,7 +5,16 @@ import './index.css';
 
 // Safely register Service Worker with reload-loop protection so installed PWAs always open cleanly
 if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-  try {
+  if (import.meta.env.DEV) {
+    navigator.serviceWorker
+      .getRegistrations()
+      .then((regs) => {
+        regs.forEach((reg) => {
+          reg.unregister().catch(() => {});
+        });
+      })
+      .catch(() => {});
+  } else try {
     let refreshing = false;
     const bootTime = Date.now();
     const hadController = Boolean(navigator.serviceWorker.controller);

@@ -24,6 +24,7 @@ import {
   db,
   googleProvider,
   handleFirestoreError,
+  isFirestoreOfflineError,
 } from '../lib/firebase';
 import { safeJsonParse } from '../lib/security';
 import {
@@ -159,7 +160,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const loadUserData = useCallback(async (firebaseUser: User) => {
     const uid = firebaseUser.uid;
     const userPath = `users/${uid}`;
+    const cacheKey = `mishkat_cached_profile_${uid}`;
+
+    const buildFallbackProfile = (): UserProfile => {
+      try {
+        const cached = safeJsonParse<Partial<UserProfile> | null>(
+          localStorage.getItem(cacheKey),
+          null
+        );
+        if (cached && typeof cached === 'object') {
+          return {
+            uid,
+            displayName:
+              String(cached.displayName || firebaseUser.displayName || 'مستخدم مشكاة').slice(0, 80),
+            email: String(cached.email || firebaseUser.email || '').slice(0, 160),
+            lastSurahNumber: Number(cached.lastSurahNumber || 1),
+            lastAyahNumber: Number(cached.lastAyahNumber || 1),
+            lastPageNumber: Number(cached.lastPageNumber || 1),
+            khatmaTargetDays: Number(cached.khatmaTargetDays || 30),
+            khatmaCompletedJuz: Array.isArray(cached.khatmaCompletedJuz)
+              ? cached.khatmaCompletedJuz
+              : [],
+            fontSize: Number(cached.fontSize || 30),
+            preferredReciterId: String(cached.preferredReciterId || 'alafasy'),
+          };
+        }
+      } catch {
+        // ignore storage read errors
+      }
+      return {
+        uid,
+        displayName:
+          (firebaseUser.displayName || 'مستخدم مشكاة').trim().slice(0, 80) || 'مستخدم مشكاة',
+        email: (firebaseUser.email || '').trim().slice(0, 160),
+        ...DEFAULT_PROFILE,
+      };
+    };
+
+    const persistProfileCache = (p: UserProfile) => {
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify(p));
+      } catch {
+        // ignore quota errors
+      }
+    };
+
     let loadedProfile: UserProfile;
+    let isOfflineSession = false;
 
     try {
       const userSnap = await getDoc(doc(db, 'users', uid));
@@ -193,8 +240,22 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       }
       setProfile(loadedProfile);
+      persistProfileCache(loadedProfile);
+      setAuthError(null);
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, userPath);
+      if (isFirestoreOfflineError(error)) {
+        isOfflineSession = true;
+        const fallback = buildFallbackProfile();
+        setProfile(fallback);
+        setAuthError(null);
+        console.warn('Firestore temporarily unreachable; using cached profile until online.');
+      } else {
+        handleFirestoreError(error, OperationType.GET, userPath);
+      }
+    }
+
+    if (isOfflineSession) {
+      return;
     }
 
     // Load bookmarks
@@ -221,7 +282,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })
       );
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, `users/${uid}/bookmarks`);
+      if (isFirestoreOfflineError(error)) {
+        console.warn('Bookmarks temporarily offline; keeping local state.');
+      } else {
+        handleFirestoreError(error, OperationType.LIST, `users/${uid}/bookmarks`);
+      }
     }
 
     // Load completed lessons
@@ -239,7 +304,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       });
       setCompletedLessons(map);
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, `users/${uid}/lessonProgress`);
+      if (isFirestoreOfflineError(error)) {
+        console.warn('Lesson progress temporarily offline; keeping local state.');
+      } else {
+        handleFirestoreError(error, OperationType.LIST, `users/${uid}/lessonProgress`);
+      }
     }
 
     // Load personal study notes
@@ -264,7 +333,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })
       );
     } catch (error) {
-      handleFirestoreError(error, OperationType.LIST, `users/${uid}/notes`);
+      if (isFirestoreOfflineError(error)) {
+        console.warn('Study notes temporarily offline; keeping local state.');
+      } else {
+        handleFirestoreError(error, OperationType.LIST, `users/${uid}/notes`);
+      }
     }
 
     // Load today's habits
@@ -278,7 +351,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setTodayHabits([]);
       }
     } catch (error) {
-      handleFirestoreError(error, OperationType.GET, `users/${uid}/habits/${todayKey}`);
+      if (isFirestoreOfflineError(error)) {
+        console.warn('Habits temporarily offline; keeping local state.');
+      } else {
+        handleFirestoreError(error, OperationType.GET, `users/${uid}/habits/${todayKey}`);
+      }
     }
   }, []);
 
@@ -297,6 +374,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     });
     return unsubscribe;
   }, [loadUserData]);
+
+  // Automatically resync user data when browser reconnects after being offline
+  useEffect(() => {
+    if (!user) return;
+    const handleReconnect = () => {
+      loadUserData(user).catch(() => {
+        // keep current state silently on transient retry failure
+      });
+    };
+    window.addEventListener('online', handleReconnect);
+    return () => window.removeEventListener('online', handleReconnect);
+  }, [user, loadUserData]);
 
   const signInWithGoogle = useCallback(async () => {
     setAuthError(null);
