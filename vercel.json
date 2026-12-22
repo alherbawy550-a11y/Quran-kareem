@@ -1,7 +1,12 @@
 {
+  "functions": {
+    "api/khutbah/*.ts": {
+      "maxDuration": 60
+    }
+  },
   "rewrites": [
     {
-      "source": "/((?!assets/|src/|sw\\.js|manifest\\.webmanifest|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|favicon\\.ico).*)",
+      "source": "/((?!api/|assets/|src/|sw\\.js|manifest\\.webmanifest|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],

@@ -278,23 +278,49 @@ export interface KhutbahWebSource {
   url: string;
 }
 
+export type KhutbahQualityMode = 'fast' | 'scholarly' | 'verified';
+
 export interface KhutbahDocument {
   id: string;
   title: string;
   subtitle: string;
   occasion: string;
   durationLabel: string;
+  openingAyah?: {
+    text: string;
+    reference: string;
+  };
+  outline?: string[];
   openingPraise: string;
   firstKhutbah: string[];
   sittingPauseNote: string;
   secondKhutbah: string[];
   closingDua: string;
+  companionDua?: string;
   sources: KhutbahSourceItem[];
   weakReportWarnings: string[];
   practicalActions: string[];
+  deliveryTips?: string[];
   webSources?: KhutbahWebSource[];
+  estimatedWords?: number;
+  readingMinutes?: number;
+  qualityMode?: KhutbahQualityMode;
+  searchFallbackUsed?: boolean;
   createdAtMs: number;
   monthFocus?: SacredMonthId | 'general';
+}
+
+export interface HadithVerificationResult {
+  inputText: string;
+  verdict: 'صحيح' | 'حسن' | 'ضعيف' | 'موضوع / باطل' | 'قول مأثور / حكمة' | 'يحتاج مراجعة متخصصة';
+  verdictLevel: 'authentic' | 'acceptable' | 'weak' | 'fabricated' | 'unknown';
+  summary: string;
+  reference: string;
+  scholarsNotes: string;
+  minbarAdvice: string;
+  authenticAlternative?: string;
+  webSources?: KhutbahWebSource[];
+  searchFallbackUsed?: boolean;
 }
 
 export type AdminTab =
