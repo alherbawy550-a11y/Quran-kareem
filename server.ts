@@ -4,10 +4,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  chatKhutbahCore,
   checkRateLimitByKey,
   generateKhutbahCore,
   isGeminiConfigured,
   refineKhutbahCore,
+  transcribeAudioCore,
   verifyHadithCore,
 } from './api/_lib/khutbahCore.ts';
 
@@ -30,7 +32,7 @@ function getClientIp(req: Request): string {
 async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '300kb' }));
+  app.use(express.json({ limit: '6mb' }));
 
   app.get('/api/khutbah/health', (_req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');
@@ -79,6 +81,36 @@ async function startServer() {
       return;
     }
     const result = await verifyHadithCore((req.body || {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.data);
+  });
+
+  app.post('/api/khutbah/chat', async (req: Request, res: Response) => {
+    if (!checkRateLimitByKey(`chat:${getClientIp(req)}`, 24)) {
+      res.status(429).json({
+        error: 'وصلت للحد المسموح من الرسائل في الدقيقة. يرجى الانتظار قليلاً ثم إعادة المحاولة.',
+      });
+      return;
+    }
+    const result = await chatKhutbahCore((req.body || {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.data);
+  });
+
+  app.post('/api/khutbah/transcribe', async (req: Request, res: Response) => {
+    if (!checkRateLimitByKey(`tr:${getClientIp(req)}`, 20)) {
+      res.status(429).json({
+        error: 'وصلت للحد المسموح من التسجيلات الصوتية في الدقيقة. يرجى الانتظار قليلاً.',
+      });
+      return;
+    }
+    const result = await transcribeAudioCore((req.body || {}) as Record<string, unknown>);
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;

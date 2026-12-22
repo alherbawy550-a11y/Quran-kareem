@@ -9,10 +9,14 @@ import {
   Copy,
   Download,
   ExternalLink,
+  FileText,
   Globe,
+  Image as ImageIcon,
   Info,
   Loader2,
+  MessageSquare,
   Mic,
+  Paperclip,
   Pause,
   Play,
   Printer,
@@ -21,21 +25,34 @@ import {
   SearchCheck,
   ShieldAlert,
   Sparkles,
+  Square,
   Trash2,
+  Undo2,
   Wand2,
   X,
   Zap,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { downloadKhutbahHtml, formatKhutbahPlainText } from '../lib/downloadHelper';
+import {
+  blobToBase64,
+  getBestAudioMimeType,
+  postKhutbahApi,
+  prepareAttachmentFiles,
+} from '../lib/khutbahMedia';
 import { FEATURED_IMAGE_PATHS } from '../lib/quranApi';
 import { safeJsonParse, sanitizeHttpsUrl } from '../lib/security';
 import {
   HadithVerificationResult,
+  KhutbahAttachment,
+  KhutbahChatMessage,
   KhutbahDocument,
+  KhutbahIntroPresetId,
   KhutbahQualityMode,
   SacredMonthId,
 } from '../types/app';
+import { KhutbahChatPanel } from './KhutbahChatPanel';
+import { KhutbahIntroPicker } from './KhutbahIntroPicker';
 import { SafeImage } from './SafeImage';
 
 interface KhutbahStudioViewProps {
@@ -117,36 +134,13 @@ function getTargetMinutes(duration: 'short' | 'medium' | 'long'): number {
   return 14;
 }
 
-async function postJsonApi<T>(url: string, body: unknown): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-
-  const contentType = res.headers.get('content-type') || '';
-  if (!contentType.includes('application/json')) {
-    return {
-      ok: false,
-      error:
-        'مسار الذكاء الاصطناعي غير مفعّل بعد على هذا النطاق. تأكد من رفع آخر نسخة إلى Vercel وإضافة المتغير GEMINI_API_KEY في إعدادات المشروع ثم إعادة النشر.',
-    };
-  }
-
-  const parsed = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
-    return { ok: false, error: parsed?.error || 'تعذّر إتمام الطلب حالياً. يرجى المحاولة مرة أخرى.' };
-  }
-  return { ok: true, data: parsed };
-}
-
 export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
   initialTopic = '',
   initialMonth = 'general',
 }) => {
   const { user, saveStudyNote } = useAuth();
 
-  const [studioTab, setStudioTab] = useState<'compose' | 'verify'>('compose');
+  const [studioTab, setStudioTab] = useState<'compose' | 'chat' | 'verify'>('compose');
   const [serverReady, setServerReady] = useState<boolean | null>(null);
 
   // Composer State
@@ -156,8 +150,23 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
   const [tone, setTone] = useState<'classic' | 'scholarly' | 'spiritual' | 'youth'>('classic');
   const [monthFocus, setMonthFocus] = useState<SacredMonthId | 'general'>(initialMonth);
   const [qualityMode, setQualityMode] = useState<KhutbahQualityMode>('fast');
+  const [introPresetId, setIntroPresetId] = useState<KhutbahIntroPresetId>('auto');
+  const [customIntro, setCustomIntro] = useState('');
+  const [composerAttachments, setComposerAttachments] = useState<KhutbahAttachment[]>([]);
   const [extraNotes, setExtraNotes] = useState('');
   const [customRefineText, setCustomRefineText] = useState('');
+
+  // Voice dictation for topic field
+  const [topicRecording, setTopicRecording] = useState(false);
+  const [topicTranscribing, setTopicTranscribing] = useState(false);
+  const topicRecorderRef = useRef<MediaRecorder | null>(null);
+  const topicChunksRef = useRef<Blob[]>([]);
+  const composerFileRef = useRef<HTMLInputElement | null>(null);
+
+  // Conversation & Version History State
+  const [chatMessages, setChatMessages] = useState<KhutbahChatMessage[]>([]);
+  const [historyStack, setHistoryStack] = useState<KhutbahDocument[]>([]);
+  const [mountingIntro, setMountingIntro] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [refiningAction, setRefiningAction] = useState<string | null>(null);
@@ -258,11 +267,148 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
     }
   };
 
+  const applyKhutbahUpdate = (nextDoc: KhutbahDocument, autoSaveIfFinal = false) => {
+    if (currentKhutbah) {
+      setHistoryStack((prev) => [...prev.slice(-10), currentKhutbah]);
+    }
+    setCurrentKhutbah(nextDoc);
+    if (autoSaveIfFinal) {
+      const nextSaved = [nextDoc, ...savedList.filter((item) => item.id !== nextDoc.id)];
+      persistSavedList(nextSaved);
+      setSavedNotice('تم اعتماد وإنهاء الخطبة وحفظها في «خطبي المحفوظة» وهي جاهزة الآن للإلقاء أو الطباعة!');
+      if (user) {
+        void saveStudyNote({
+          title: `[معتمدة] ${nextDoc.title}`.slice(0, 120),
+          content: formatKhutbahPlainText(nextDoc).slice(0, 3900),
+          category: 'tadabbur',
+          surahRef: `${nextDoc.occasion} · ${nextDoc.durationLabel}`.slice(0, 80),
+        }).catch(() => undefined);
+      }
+    }
+  };
+
+  const handleUndoKhutbah = () => {
+    if (historyStack.length === 0) return;
+    const prevDoc = historyStack[historyStack.length - 1];
+    setHistoryStack((prev) => prev.slice(0, -1));
+    setCurrentKhutbah(prevDoc);
+    setSavedNotice('تم التراجع واستعادة النسخة السابقة من الخطبة.');
+  };
+
+  const handleComposerFilesSelected = async (fileList: FileList | null) => {
+    setError(null);
+    const { items, error: fileErr } = await prepareAttachmentFiles(fileList, composerAttachments.length);
+    if (fileErr) setError(fileErr);
+    if (items.length > 0) setComposerAttachments((prev) => [...prev, ...items].slice(0, 3));
+    if (composerFileRef.current) composerFileRef.current.value = '';
+  };
+
+  const handleToggleTopicDictation = async () => {
+    setError(null);
+    if (topicRecording) {
+      topicRecorderRef.current?.stop();
+      setTopicRecording(false);
+      return;
+    }
+    if (!navigator.mediaDevices?.getUserMedia) {
+      setError('المتصفح الحالي لا يدعم تسجيل الصوت. يمكنك الكتابة مباشرة.');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredMime = getBestAudioMimeType();
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+      topicChunksRef.current = [];
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) topicChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(topicChunksRef.current, { type: recorder.mimeType || 'audio/webm' });
+        if (blob.size < 600) return;
+        setTopicTranscribing(true);
+        try {
+          const dataBase64 = await blobToBase64(blob);
+          const res = await postKhutbahApi<{ transcript?: string }>('/api/khutbah/transcribe', {
+            dataBase64,
+            mimeType: blob.type || 'audio/webm',
+          });
+          if (!res.ok || !res.data?.transcript) {
+            setError(res.error || 'تعذّر تفريغ الصوت.');
+            return;
+          }
+          setTopic((prev) => (prev.trim() ? `${prev.trim()} ${res.data?.transcript}` : res.data?.transcript || ''));
+        } catch {
+          setError('تعذّر إرسال الصوت للتفريغ.');
+        } finally {
+          setTopicTranscribing(false);
+        }
+      };
+      topicRecorderRef.current = recorder;
+      recorder.start();
+      setTopicRecording(true);
+    } catch {
+      setError('تعذّر الوصول للميكروفون. يرجى منح إذن التسجيل للمتصفح.');
+    }
+  };
+
+  const handleMountIntroNow = async () => {
+    if (!currentKhutbah || !customIntro.trim() || mountingIntro) return;
+    setError(null);
+    setMountingIntro(true);
+    try {
+      const response = await postKhutbahApi<{
+        reply?: string;
+        didUpdateKhutbah?: boolean;
+        khutbah?: KhutbahDocument;
+      }>('/api/khutbah/chat', {
+        khutbah: currentKhutbah,
+        customIntro: customIntro.trim(),
+        mode: 'mount_intro',
+        message: 'ركّب هذه المقدمة الخاصة على الخطبة الحالية بسلاسة تامة.',
+      });
+      if (!response.ok || !response.data?.khutbah) {
+        setError(response.error || 'تعذّر تركيب المقدمة الآن.');
+        return;
+      }
+      applyKhutbahUpdate(response.data.khutbah);
+      setChatMessages((prev) => [
+        ...prev,
+        {
+          id: `m_${Date.now()}_a`,
+          role: 'assistant',
+          text: response.data?.reply || 'تم تركيب مقدمتك الخاصة وتنسيق الانتقال بسلاسة.',
+          didUpdateKhutbah: true,
+          createdAtMs: Date.now(),
+        },
+      ]);
+      window.setTimeout(() => {
+        document.getElementById('khutbah-output')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 100);
+    } catch {
+      setError('تعذّر الاتصال بالخادم لتركيب المقدمة.');
+    } finally {
+      setMountingIntro(false);
+    }
+  };
+
+  const handleMarkDone = () => {
+    if (!currentKhutbah) return;
+    const finalizedDoc: KhutbahDocument = {
+      ...currentKhutbah,
+      status: 'finalized',
+      finalizedAtMs: Date.now(),
+    };
+    applyKhutbahUpdate(finalizedDoc, true);
+  };
+
   const handleGenerate = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const cleaned = topic.trim();
-    if (cleaned.length < 3) {
-      setError('يرجى كتابة موضوع أو عنوان واضح للخطبة (3 أحرف على الأقل).');
+    if (cleaned.length < 3 && composerAttachments.length === 0) {
+      setError('يرجى كتابة موضوع أو عنوان واضح للخطبة، أو إرفاق صورة/ملف للخطبة لتطويرها.');
       return;
     }
 
@@ -270,20 +416,43 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
     setSavedNotice(null);
     setLoading(true);
     try {
-      const response = await postJsonApi<{ khutbah?: KhutbahDocument }>('/api/khutbah/generate', {
+      const response = await postKhutbahApi<{ khutbah?: KhutbahDocument }>('/api/khutbah/generate', {
         topic: cleaned,
         occasion,
         duration,
         tone,
         monthFocus,
         qualityMode,
+        introPresetId,
+        customIntro: customIntro.trim(),
         extraNotes: extraNotes.trim(),
+        attachments: composerAttachments.map((a) => ({
+          name: a.name,
+          kind: a.kind,
+          mimeType: a.mimeType,
+          dataBase64: a.dataBase64,
+          textContent: a.textContent,
+        })),
       });
       if (!response.ok || !response.data?.khutbah) {
         setError(response.error || 'تعذّر توليد الخطبة حالياً. يرجى إعادة المحاولة.');
         return;
       }
+      setHistoryStack([]);
       setCurrentKhutbah(response.data.khutbah);
+      setChatMessages([
+        {
+          id: `m_${Date.now()}_init`,
+          role: 'assistant',
+          text:
+            composerAttachments.length > 0
+              ? 'قرأت المرفقات وطوّرت منها هذه الخطبة الموثقة. تقدر تعدّل أي فقرة هنا بالكتابة أو الصوت أو ترفع صوراً إضافية، وعندما تعجبك اضغط «تم — اعتماد الخطبة»!'
+              : 'جهّزت لك الخطبة كاملة بالأدلة والمحاور. يمكنك محادثتي لتعديل أي جزء، أو إرسال رسالة صوتية، أو تركيب مقدمتك الخاصة، ثم الضغط على «تم» عندما تصبح جاهزة للإلقاء!',
+          didUpdateKhutbah: true,
+          createdAtMs: Date.now(),
+        },
+      ]);
+      setComposerAttachments([]);
       window.setTimeout(() => {
         document.getElementById('khutbah-output')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }, 120);
@@ -299,7 +468,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
     setError(null);
     setRefiningAction(action);
     try {
-      const response = await postJsonApi<{ khutbah?: KhutbahDocument }>('/api/khutbah/refine', {
+      const response = await postKhutbahApi<{ khutbah?: KhutbahDocument }>('/api/khutbah/refine', {
         khutbah: currentKhutbah,
         action,
         customInstruction: customText || '',
@@ -308,7 +477,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
         setError(response.error || 'تعذّر تعديل الخطبة حالياً.');
         return;
       }
-      setCurrentKhutbah({
+      applyKhutbahUpdate({
         ...response.data.khutbah,
         webSources: response.data.khutbah.webSources?.length
           ? response.data.khutbah.webSources
@@ -334,7 +503,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
     setVerifyError(null);
     setVerifying(true);
     try {
-      const response = await postJsonApi<{ result?: HadithVerificationResult }>('/api/khutbah/verify', {
+      const response = await postKhutbahApi<{ result?: HadithVerificationResult }>('/api/khutbah/verify', {
         text: cleaned,
         useSearchGrounding: verifyWithSearch,
       });
@@ -449,11 +618,11 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
           </div>
 
           {/* Studio Mode Switcher */}
-          <div className="inline-flex p-1 rounded-xl bg-black/45 backdrop-blur-sm border border-white/15 shrink-0 self-start lg:self-end">
+          <div className="inline-flex flex-wrap p-1 rounded-xl bg-black/45 backdrop-blur-sm border border-white/15 shrink-0 self-start lg:self-end">
             <button
               type="button"
               onClick={() => setStudioTab('compose')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 studioTab === 'compose'
                   ? 'bg-[#C9A45C] text-[#0A1410]'
                   : 'text-white/85 hover:text-white'
@@ -464,8 +633,20 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
             </button>
             <button
               type="button"
+              onClick={() => setStudioTab('chat')}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                studioTab === 'chat'
+                  ? 'bg-[#C9A45C] text-[#0A1410]'
+                  : 'text-white/85 hover:text-white'
+              }`}
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              المحادثة والصوت
+            </button>
+            <button
+              type="button"
               onClick={() => setStudioTab('verify')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
                 studioTab === 'verify'
                   ? 'bg-[#C9A45C] text-[#0A1410]'
                   : 'text-white/85 hover:text-white'
@@ -529,12 +710,32 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] mb-1.5">
-                  عنوان أو موضوع الخطبة
-                </label>
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label className="block text-xs font-semibold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                    عنوان أو موضوع الخطبة (أو ارفع ملفاً/صورة بالأسفل)
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleTopicDictation()}
+                    disabled={topicTranscribing}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                      topicRecording
+                        ? 'bg-red-600 border-red-600 text-white animate-pulse'
+                        : 'bg-[#FAF7F0] dark:bg-[#121B17] border-[#D8D0C1] dark:border-[#2F4038] text-[#144535] dark:text-[#C9A45C]'
+                    }`}
+                  >
+                    {topicTranscribing ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : topicRecording ? (
+                      <Square className="w-3 h-3 fill-current" />
+                    ) : (
+                      <Mic className="w-3 h-3" />
+                    )}
+                    {topicTranscribing ? 'تفريغ...' : topicRecording ? 'إيقاف' : 'إملاء صوتي'}
+                  </button>
+                </div>
                 <input
                   type="text"
-                  required
                   maxLength={260}
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
@@ -648,13 +849,83 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                 </div>
               </div>
 
+              {/* Custom Introduction Picker & Mount */}
+              <KhutbahIntroPicker
+                introPresetId={introPresetId}
+                customIntro={customIntro}
+                onChangePreset={setIntroPresetId}
+                onChangeCustomIntro={setCustomIntro}
+                hasActiveKhutbah={Boolean(currentKhutbah)}
+                onMountIntroNow={() => void handleMountIntroNow()}
+                mountingIntro={mountingIntro}
+              />
+
+              {/* Upload Images / PDF / TXT Drafts */}
+              <div className="rounded-xl border border-dashed border-[#C9A45C]/70 bg-[#FAF7F0]/70 dark:bg-[#121B17] p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <p className="text-xs font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-1.5">
+                      <Paperclip className="w-3.5 h-3.5 text-[#144535] dark:text-[#C9A45C]" />
+                      ارفع صورة خطبة أو ملف PDF أو نصي ليطوّرها ويخرّج أدلتها
+                    </p>
+                    <p className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
+                      يمكنك رفع حتى 3 صور أو ملفات (يتم ضغط الصور تلقائياً لسرعة الإرسال).
+                    </p>
+                  </div>
+                  <input
+                    ref={composerFileRef}
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,application/pdf,.txt,.md,text/plain"
+                    onChange={(e) => void handleComposerFilesSelected(e.target.files)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => composerFileRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#144535]/35 dark:border-[#C9A45C]/50 bg-white dark:bg-[#17211C] text-xs font-semibold text-[#144535] dark:text-[#C9A45C] hover:bg-[#144535] hover:text-white transition-colors"
+                  >
+                    <Paperclip className="w-3.5 h-3.5" />
+                    اختيار صور أو ملفات
+                  </button>
+                </div>
+
+                {composerAttachments.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {composerAttachments.map((att) => (
+                      <div
+                        key={att.id}
+                        className="inline-flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-lg border border-[#E5DFD3] dark:border-[#2C3E36] bg-white dark:bg-[#17211C] text-xs"
+                      >
+                        {att.kind === 'image' && att.previewUrl ? (
+                          <img src={att.previewUrl} alt={att.name} className="w-7 h-7 rounded object-cover" />
+                        ) : att.kind === 'image' ? (
+                          <ImageIcon className="w-4 h-4 text-[#144535]" />
+                        ) : (
+                          <FileText className="w-4 h-4 text-[#8A6A2F]" />
+                        )}
+                        <span className="max-w-[160px] truncate">{att.name}</span>
+                        <button
+                          type="button"
+                          onClick={() => setComposerAttachments((prev) => prev.filter((x) => x.id !== att.id))}
+                          className="text-[#5C615B] hover:text-red-600"
+                          aria-label="إزالة الملف"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
               <div>
                 <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] mb-1.5">
                   محاور أو توجيهات إضافية (اختياري)
                 </label>
                 <textarea
                   rows={2}
-                  maxLength={700}
+                  maxLength={900}
                   value={extraNotes}
                   onChange={(e) => setExtraNotes(e.target.value)}
                   placeholder="مثال: التركيز على أثر الصيام في ضبط اللسان وربطه بواقع الأسرة المصرية، مع ذكر سورة البقرة: 183..."
@@ -751,16 +1022,58 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
           {currentKhutbah && (
             <section
               id="khutbah-output"
-              className="rounded-2xl border border-[#C9A45C]/55 bg-[#FEFDF9] dark:bg-[#141E19] overflow-hidden shadow-sm"
+              className="space-y-6"
             >
+              {/* Interactive Chat Editor embedded above or right below toolbar */}
+              <KhutbahChatPanel
+                currentKhutbah={currentKhutbah}
+                customIntro={customIntro}
+                messages={chatMessages}
+                canUndo={historyStack.length > 0}
+                onUndo={handleUndoKhutbah}
+                onAppendMessage={(msg) => setChatMessages((prev) => [...prev, msg])}
+                onUpdateKhutbah={(doc, isFinalized) => applyKhutbahUpdate(doc, isFinalized)}
+              />
+
+              <div className={`rounded-2xl border overflow-hidden shadow-sm ${
+                currentKhutbah.status === 'finalized'
+                  ? 'border-[#144535] dark:border-[#2E7D63] bg-[#FEFDF9] dark:bg-[#141E19]'
+                  : 'border-[#C9A45C]/55 bg-[#FEFDF9] dark:bg-[#141E19]'
+              }`}>
               {/* Output Header & Action Bar */}
               <div className="p-6 sm:p-8 border-b border-[#E5DFD3] dark:border-[#26352E] bg-[#FAF7F0] dark:bg-[#101814] space-y-5">
+                {currentKhutbah.status === 'finalized' && (
+                  <div className="rounded-xl bg-[#144535] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+                    <span className="inline-flex items-center gap-2 font-bold">
+                      <CheckCircle2 className="w-4 h-4 text-[#E4C98B]" />
+                      تم اعتماد الخطبة — جاهزة الآن للإلقاء على المنبر أو التحميل للطباعة
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setElapsedSec(0);
+                        setScrollProgress(0);
+                        setTimerRunning(true);
+                        setMinbarMode(true);
+                      }}
+                      className="px-3.5 py-1.5 rounded-lg bg-[#C9A45C] text-[#0A1410] font-bold"
+                    >
+                      افتح وضع المنبر الآن
+                    </button>
+                  </div>
+                )}
+
                 <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
                   <div className="space-y-2 max-w-3xl">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C]">
                       <span>{currentKhutbah.occasion}</span>
                       <span>·</span>
                       <span>{currentKhutbah.durationLabel}</span>
+                      {currentKhutbah.status === 'finalized' ? (
+                        <span className="text-[#144535] dark:text-[#84C9AF] font-bold">· ✓ معتمدة</span>
+                      ) : (
+                        <span>· مسودة قيد التطوير</span>
+                      )}
                       {currentKhutbah.estimatedWords && (
                         <>
                           <span>·</span>
@@ -787,6 +1100,16 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    {currentKhutbah.status !== 'finalized' && (
+                      <button
+                        type="button"
+                        onClick={handleMarkDone}
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-bold transition-colors"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        تم — اعتماد الخطبة
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -800,6 +1123,17 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                       <Mic className="w-4 h-4" />
                       وضع الإلقاء على المنبر
                     </button>
+                    {historyStack.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleUndoKhutbah}
+                        className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
+                        title="التراجع عن آخر تعديل"
+                      >
+                        <Undo2 className="w-3.5 h-3.5" />
+                        تراجع
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void handleCopyFull()}
@@ -819,10 +1153,10 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleSaveKhutbah()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#144535]/35 dark:border-[#2E7D63] bg-white dark:bg-[#17211C] text-[#144535] dark:text-[#84C9AF] text-xs font-medium"
                     >
                       <Bookmark className="w-3.5 h-3.5" />
-                      حفظ الخطبة
+                      حفظ
                     </button>
                     <button
                       type="button"
@@ -1074,12 +1408,84 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                   </div>
                 </div>
               </div>
+              </div>
             </section>
           )}
         </>
       )}
 
-      {/* TAB 2: QUICK HADITH & REPORT CHECKER */}
+      {/* TAB 2: DEDICATED INTERACTIVE CHAT, VOICE & FILE EDITOR */}
+      {studioTab === 'chat' && (
+        <section className="max-w-5xl mx-auto space-y-6">
+          <KhutbahIntroPicker
+            introPresetId={introPresetId}
+            customIntro={customIntro}
+            onChangePreset={setIntroPresetId}
+            onChangeCustomIntro={setCustomIntro}
+            hasActiveKhutbah={Boolean(currentKhutbah)}
+            onMountIntroNow={() => void handleMountIntroNow()}
+            mountingIntro={mountingIntro}
+          />
+
+          <KhutbahChatPanel
+            currentKhutbah={currentKhutbah}
+            customIntro={customIntro}
+            messages={chatMessages}
+            canUndo={historyStack.length > 0}
+            onUndo={handleUndoKhutbah}
+            onAppendMessage={(msg) => setChatMessages((prev) => [...prev, msg])}
+            onUpdateKhutbah={(doc, isFinalized) => {
+              applyKhutbahUpdate(doc, isFinalized);
+            }}
+          />
+
+          {currentKhutbah && (
+            <div className="rounded-2xl border border-[#C9A45C]/55 bg-[#FEFDF9] dark:bg-[#141E19] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+              <div className="space-y-1 min-w-0">
+                <p className="text-[11px] font-medium text-[#8A6A2F] dark:text-[#C9A45C]">
+                  {currentKhutbah.status === 'finalized' ? '✓ خطبة معتمدة وجاهزة' : 'الخطبة الحالية قيد التعديل'} · نحو {currentKhutbah.estimatedWords || 0} كلمة
+                </p>
+                <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">
+                  {currentKhutbah.title}
+                </h3>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {currentKhutbah.status !== 'finalized' && (
+                  <button
+                    type="button"
+                    onClick={handleMarkDone}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#144535] text-white text-xs font-bold"
+                  >
+                    <CheckCircle2 className="w-4 h-4" />
+                    تم — اعتماد
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setStudioTab('compose')}
+                  className="px-4 py-2 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
+                >
+                  عرض النص الكامل
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setElapsedSec(0);
+                    setScrollProgress(0);
+                    setTimerRunning(true);
+                    setMinbarMode(true);
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#C9A45C] text-[#0A1410] text-xs font-bold"
+                >
+                  وضع المنبر
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 3: QUICK HADITH & REPORT CHECKER */}
       {studioTab === 'verify' && (
         <section className="max-w-4xl mx-auto space-y-6">
           <form

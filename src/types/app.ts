@@ -279,6 +279,27 @@ export interface KhutbahWebSource {
 }
 
 export type KhutbahQualityMode = 'fast' | 'scholarly' | 'verified';
+export type KhutbahIntroPresetId = 'auto' | 'hajah' | 'seasons' | 'quranic' | 'spiritual' | 'custom';
+
+export interface KhutbahAttachment {
+  id: string;
+  name: string;
+  kind: 'image' | 'pdf' | 'text';
+  mimeType: string;
+  dataBase64?: string;
+  textContent?: string;
+  previewUrl?: string;
+}
+
+export interface KhutbahChatMessage {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  attachmentNames?: string[];
+  fromVoice?: boolean;
+  didUpdateKhutbah?: boolean;
+  createdAtMs: number;
+}
 
 export interface KhutbahDocument {
   id: string;
@@ -306,6 +327,10 @@ export interface KhutbahDocument {
   readingMinutes?: number;
   qualityMode?: KhutbahQualityMode;
   searchFallbackUsed?: boolean;
+  status?: 'draft' | 'finalized';
+  finalizedAtMs?: number;
+  introPresetId?: KhutbahIntroPresetId;
+  customIntroUsed?: boolean;
   createdAtMs: number;
   monthFocus?: SacredMonthId | 'general';
 }

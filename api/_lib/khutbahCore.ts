@@ -237,6 +237,111 @@ function getGeminiClient(): GoogleGenAI | null {
   });
 }
 
+// Dedicated v1beta client for gemini-3.5-transcribe (audio transcription)
+let cachedAudioAiKey = '';
+let cachedAudioAi: GoogleGenAI | null = null;
+
+function getAudioGeminiClient(): GoogleGenAI | null {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey) return null;
+  if (cachedAudioAi && cachedAudioAiKey === apiKey) return cachedAudioAi;
+  cachedAudioAiKey = apiKey;
+  cachedAudioAi = new GoogleGenAI({
+    apiKey,
+    apiVersion: 'v1beta',
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+  return cachedAudioAi;
+}
+
+const INTRO_PRESET_GUIDES: Record<string, string> = {
+  auto: 'اختر مقدمة شرعية بليغة تناسب الموضوع والمناسبة.',
+  hajah:
+    'اعتمد خطبة الحاجة النبوية الثابتة كاملةً مضبوطةً بالشكل (إِنَّ الْحَمْدَ لِلَّهِ، نَحْمَدُهُ وَنَسْتَعِينُهُ وَنَسْتَغْفِرُهُ...) ثم الآيات الثلاث (آل عمران: 102، النساء: 1، الأحزاب: 70–71) ثم أما بعد:',
+  seasons:
+    'ابدأ بمقدمة بليغة عن فضل الأزمنة المباركة وتقليب الليل والنهار وتهيئة القلوب لمواسم الطاعات، مع الشهادتين والصلاة على النبي ﷺ.',
+  quranic:
+    'ابدأ بمقدمة قرآنية موجزة ومهيبة تفتتح بآية جامعة تناسب صميم الموضوع ثم حمد الله والصلاة على النبي ﷺ والوصية بالتقوى.',
+  spiritual:
+    'ابدأ بمقدمة وعظية رقيقة تمسّ القلوب وتستحضر رحمة الله وصدق الإقبال عليه، ثم حمد الله والشهادتين والصلاة على النبي ﷺ.',
+};
+
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const ALLOWED_AUDIO_MIMES = new Set(['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg']);
+
+type ContentBlock =
+  | { type: 'text'; text: string }
+  | { type: 'image'; mime_type: string; data: string }
+  | { type: 'document'; mime_type: string; data: string };
+
+function buildAttachmentBlocks(rawAttachments: unknown): {
+  blocks: ContentBlock[];
+  textNotes: string[];
+  error?: string;
+} {
+  if (!Array.isArray(rawAttachments) || rawAttachments.length === 0) {
+    return { blocks: [], textNotes: [] };
+  }
+  const limited = rawAttachments.slice(0, 3);
+  const blocks: ContentBlock[] = [];
+  const textNotes: string[] = [];
+  let totalBase64Len = 0;
+
+  for (const item of limited) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const name = typeof obj.name === 'string' ? obj.name.trim().slice(0, 80) : 'مرفق';
+    const kind = obj.kind;
+    const mimeType = typeof obj.mimeType === 'string' ? obj.mimeType.trim().toLowerCase().split(';')[0] : '';
+
+    if (kind === 'text' && typeof obj.textContent === 'string' && obj.textContent.trim()) {
+      textNotes.push(`--- محتوى الملف النصي المرفق (${name}) ---\n${obj.textContent.trim().slice(0, 12000)}`);
+      continue;
+    }
+
+    const dataBase64 = typeof obj.dataBase64 === 'string' ? obj.dataBase64.trim() : '';
+    if (!dataBase64) continue;
+    totalBase64Len += dataBase64.length;
+    if (totalBase64Len > 4_000_000) {
+      return {
+        blocks: [],
+        textNotes: [],
+        error: 'حجم الملفات المرفقة كبير جداً. يرجى اختيار صور أو ملفات أصغر (حتى 3 ميجابايت إجمالاً).',
+      };
+    }
+
+    if (kind === 'image' && ALLOWED_IMAGE_MIMES.has(mimeType)) {
+      blocks.push({ type: 'image', mime_type: mimeType, data: dataBase64 });
+      textNotes.push(`(مرفق صورة للخطبة أو ملاحظات الخطيب: ${name})`);
+    } else if (kind === 'pdf' && mimeType === 'application/pdf') {
+      blocks.push({ type: 'document', mime_type: 'application/pdf', data: dataBase64 });
+      textNotes.push(`(مرفق ملف PDF للخطبة أو المراجع: ${name})`);
+    }
+  }
+
+  return { blocks, textNotes };
+}
+
+const CHAT_KHUTBAH_SCHEMA = {
+  type: 'object',
+  properties: {
+    reply: {
+      type: 'string',
+      description: 'رد عربي موجز ودود وواضح يشرح للخطيب ما تم تعديله أو يجيب عن سؤاله مباشرة.',
+    },
+    shouldUpdateKhutbah: {
+      type: 'boolean',
+      description: 'true إذا طلب المستخدم تعديل الخطبة أو تركيب مقدمة أو توليدها من ملف/صورة أو إنهاءها واعتمادها، وfalse إذا كان مجرد سؤال استشاري لا يتطلب تغيير النص.',
+    },
+    khutbah: KHUTBAH_JSON_SCHEMA,
+  },
+  required: ['reply', 'shouldUpdateKhutbah'],
+};
+
 // Lightweight per-IP rate limiter for long-running server environments
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
 
@@ -492,7 +597,19 @@ export async function generateKhutbahCore(
     typeof rawBody.duration === 'string' && rawBody.duration in DURATIONS ? rawBody.duration : 'medium';
   const monthFocus =
     typeof rawBody.monthFocus === 'string' && rawBody.monthFocus in MONTHS ? rawBody.monthFocus : 'general';
-  const extraNotes = typeof rawBody.extraNotes === 'string' ? rawBody.extraNotes.trim().slice(0, 700) : '';
+  const extraNotes = typeof rawBody.extraNotes === 'string' ? rawBody.extraNotes.trim().slice(0, 900) : '';
+  const introPresetId =
+    typeof rawBody.introPresetId === 'string' &&
+    ['auto', 'hajah', 'seasons', 'quranic', 'spiritual', 'custom'].includes(rawBody.introPresetId)
+      ? rawBody.introPresetId
+      : 'auto';
+  const customIntro = typeof rawBody.customIntro === 'string' ? rawBody.customIntro.trim().slice(0, 2200) : '';
+
+  const parsedAttachments = buildAttachmentBlocks(rawBody.attachments);
+  if (parsedAttachments.error) {
+    return { ok: false, status: 400, error: parsedAttachments.error };
+  }
+  const hasAttachments = parsedAttachments.blocks.length > 0 || parsedAttachments.textNotes.length > 0;
 
   const requestedMode = rawBody.qualityMode;
   const legacySearchFlag = Boolean(rawBody.useSearchGrounding);
@@ -503,11 +620,11 @@ export async function generateKhutbahCore(
       ? 'verified'
       : 'fast';
 
-  if (topic.length < 3) {
+  if (topic.length < 3 && !hasAttachments) {
     return {
       ok: false,
       status: 400,
-      error: 'يرجى كتابة موضوع أو عنوان واضح للخطبة (3 أحرف على الأقل).',
+      error: 'يرجى كتابة موضوع أو عنوان واضح للخطبة، أو إرفاق صورة/ملف للخطبة لتطويرها.',
     };
   }
 
@@ -526,14 +643,23 @@ export async function generateKhutbahCore(
       ? 'نحو 1400–1750 كلمة (6–8 فقرات في الأولى و3–4 في الثانية).'
       : 'نحو 900–1200 كلمة (5 فقرات في الأولى و3 في الثانية).';
 
-  const prompt = [
-    'أعدّ خطبة شرعية متكاملة وموثقة بالمصادر الصحيحة وفق المعطيات التالية:',
-    `- الموضوع: ${topic}`,
+  const introInstruction =
+    customIntro.length > 5
+      ? `- **مقدمة الخطيب الخاصة (مهم جداً):** ضع المقدمة التالية في حقل openingPraise مع الحفاظ على روحها ونصها الأصلي (ولا تُغيّر فيها إلا الضبط أو الربط البسيط عند الحاجة لتنسجم بسلاسة تامة مع أول فقرة من الخطبة الأولى):\n"""\n${customIntro}\n"""`
+      : `- توجيه المقدمة (openingPraise): ${INTRO_PRESET_GUIDES[introPresetId] || INTRO_PRESET_GUIDES.auto}`;
+
+  const promptText = [
+    hasAttachments
+      ? 'أرفق الخطيب صوراً أو ملفات لمسودة خطبته أو ملاحظاته؛ اقرأها بدقة وطوّر منها خطبة شرعية متكاملة منسّقة ومحقّقة الأدلة مع الحفاظ على أفكار الخطيب الأساسية وتصحيح ما يلزم:'
+      : 'أعدّ خطبة شرعية متكاملة وموثقة بالمصادر الصحيحة وفق المعطيات التالية:',
+    topic ? `- الموضوع / التوجيه: ${topic}` : '- الموضوع: استخلص أنسب عنوان بليغ من الملفات المرفقة.',
     `- المناسبة: ${occasionLabel}`,
     `- الأسلوب المطلوب: ${toneLabel}`,
     `- المدة التقريبية: ${durationLabel} — ${lengthGuidance}`,
     `- الموسم / الشهر: ${monthLabel}`,
+    introInstruction,
     extraNotes ? `- محاور أو توجيهات إضافية من الخطيب: ${extraNotes}` : '',
+    ...parsedAttachments.textNotes,
     useSearch
       ? '- تحقّق عبر البحث من صحة الأحاديث وتخريجها بدقة قبل إدراجها في الخطبة.'
       : '',
@@ -543,6 +669,11 @@ export async function generateKhutbahCore(
     .filter(Boolean)
     .join('\n');
 
+  const inputPayload =
+    parsedAttachments.blocks.length > 0
+      ? [...parsedAttachments.blocks, { type: 'text' as const, text: promptText }]
+      : promptText;
+
   let searchFallbackUsed = false;
   let interaction: unknown;
 
@@ -550,7 +681,7 @@ export async function generateKhutbahCore(
     interaction = await runInteractionWithRetry(ai, {
       model: 'gemini-helium',
       system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
-      input: prompt,
+      input: inputPayload,
       store: false,
       generation_config: { thinking_level: thinkingLevel },
       ...(useSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
@@ -561,7 +692,6 @@ export async function generateKhutbahCore(
       },
     });
   } catch (err) {
-    // Graceful fallback: if live search grounding hits quota or fails, regenerate without search so the user gets a fast verified sermon
     if (useSearch) {
       console.warn('Search grounding failed, retrying without search tool:', err);
       try {
@@ -569,7 +699,7 @@ export async function generateKhutbahCore(
         interaction = await runInteractionWithRetry(ai, {
           model: 'gemini-helium',
           system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
-          input: prompt,
+          input: inputPayload,
           store: false,
           generation_config: { thinking_level: 'minimal' },
           response_format: {
@@ -612,7 +742,15 @@ export async function generateKhutbahCore(
   return {
     ok: true,
     status: 200,
-    data: { khutbah: { ...khutbah, webSources } },
+    data: {
+      khutbah: {
+        ...khutbah,
+        webSources,
+        status: 'draft',
+        introPresetId,
+        customIntroUsed: customIntro.length > 5,
+      } as KhutbahPayload,
+    },
   };
 }
 
@@ -816,4 +954,238 @@ export async function verifyHadithCore(
       },
     },
   };
+}
+
+export async function transcribeAudioCore(
+  rawBody: Record<string, unknown>
+): Promise<CoreResult<{ transcript: string }>> {
+  const audioAi = getAudioGeminiClient();
+  if (!audioAi) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'خدمة تحويل الصوت غير مفعّلة بعد على الخادم. يرجى إضافة GEMINI_API_KEY في إعدادات Vercel أو لوحة Settings > Secrets.',
+    };
+  }
+
+  const dataBase64 = typeof rawBody.dataBase64 === 'string' ? rawBody.dataBase64.trim() : '';
+  const rawMime = typeof rawBody.mimeType === 'string' ? rawBody.mimeType.trim().toLowerCase().split(';')[0] : 'audio/webm';
+  const mimeType = ALLOWED_AUDIO_MIMES.has(rawMime) ? rawMime : 'audio/webm';
+
+  if (!dataBase64) {
+    return { ok: false, status: 400, error: 'لم يصل أي تسجيل صوتي. يرجى إعادة التسجيل.' };
+  }
+  if (dataBase64.length > 4_200_000) {
+    return { ok: false, status: 400, error: 'مدة التسجيل الصوتي كبيرة جداً. يرجى الاقتصار على دقيقة ونصف كحد أقصى.' };
+  }
+
+  try {
+    const interaction = await audioAi.interactions.create({
+      model: 'gemini-3.5-transcribe',
+      input: [
+        {
+          type: 'audio',
+          data: dataBase64,
+          mime_type: mimeType,
+        },
+        {
+          type: 'text',
+          text: 'فرّغ هذا التسجيل الصوتي باللغة العربية بدقة تامة دون أي مقدمات أو تعليقات أو شرح. أعد النص المنطوق فقط.',
+        },
+      ],
+      store: false,
+    });
+
+    const transcript = (interaction.output_text || '').trim();
+    if (!transcript) {
+      return {
+        ok: false,
+        status: 422,
+        error: 'لم يُسمع كلام واضح في التسجيل. حاول التحدث بصوت أوضح وأعد المحاولة.',
+      };
+    }
+
+    return { ok: true, status: 200, data: { transcript } };
+  } catch (err) {
+    console.error('Audio transcribe error:', err);
+    const mapped = mapGeminiError(err);
+    return { ok: false, status: mapped.status, error: mapped.message };
+  }
+}
+
+export async function chatKhutbahCore(
+  rawBody: Record<string, unknown>
+): Promise<
+  CoreResult<{
+    reply: string;
+    didUpdateKhutbah: boolean;
+    khutbah?: KhutbahPayload & { status?: 'draft' | 'finalized'; finalizedAtMs?: number; customIntroUsed?: boolean };
+  }>
+> {
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'محادثة تطوير الخطب غير مفعّلة بعد على الخادم. يرجى إضافة GEMINI_API_KEY في إعدادات Vercel أو لوحة Settings > Secrets.',
+    };
+  }
+
+  const currentKhutbah =
+    rawBody.khutbah && typeof rawBody.khutbah === 'object'
+      ? (rawBody.khutbah as Record<string, unknown>)
+      : null;
+  const userMessage = typeof rawBody.message === 'string' ? rawBody.message.trim().slice(0, 1800) : '';
+  const customIntro = typeof rawBody.customIntro === 'string' ? rawBody.customIntro.trim().slice(0, 2200) : '';
+  const mode = rawBody.mode === 'mount_intro' || rawBody.mode === 'finalize' ? rawBody.mode : 'chat';
+
+  const parsedAttachments = buildAttachmentBlocks(rawBody.attachments);
+  if (parsedAttachments.error) {
+    return { ok: false, status: 400, error: parsedAttachments.error };
+  }
+  const hasAttachments = parsedAttachments.blocks.length > 0 || parsedAttachments.textNotes.length > 0;
+
+  if (!userMessage && !hasAttachments && !customIntro && mode === 'chat') {
+    return {
+      ok: false,
+      status: 400,
+      error: 'يرجى كتابة رسالتك أو إرفاق صورة/ملف أو تسجيل صوت.',
+    };
+  }
+
+  const historyRaw = Array.isArray(rawBody.history) ? rawBody.history.slice(-6) : [];
+  const historyText = historyRaw
+    .filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === 'object')
+    .map((m) => {
+      const role = m.role === 'assistant' ? 'المساعد' : 'الخطيب';
+      const txt = typeof m.text === 'string' ? m.text.trim().slice(0, 450) : '';
+      return txt ? `${role}: ${txt}` : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+
+  let taskDirective = userMessage;
+  if (mode === 'mount_intro' && customIntro) {
+    taskDirective = [
+      'ركّب المقدمة الخاصة التالية للخطيب على الخطبة الحالية في حقل openingPraise، وحافظ على نصها وروحها بدقة، واضبط انتقال أول فقرة في الخطبة الأولى لتنسجم معها بسلاسة دون تكرار للحمد أو البداية:',
+      `"""\n${customIntro}\n"""`,
+      userMessage ? `توجيه إضافي من الخطيب: ${userMessage}` : '',
+      'يجب أن يكون shouldUpdateKhutbah = true.',
+    ]
+      .filter(Boolean)
+      .join('\n');
+  } else if (mode === 'finalize') {
+    taskDirective = [
+      'جهّز النسخة النهائية الكاملة والجاهزة للإلقاء المباشر على المنبر:',
+      '- راجع سلاسة الانتقالات بين المقدمة والخطبة الأولى وجلسة الاستراحة والخطبة الثانية والدعاء.',
+      '- اضبط تشكيل الآيات القرآنية والأحاديث النبوية والعبارات المنبرية المفتاحية بدقة.',
+      '- قوِّ الخاتمة والدعاء الجامع ليكون مهيباً مؤثراً وخالياً من التكلف.',
+      '- تأكد من اكتمال المصادر والتنبيهات المنهجية والخطوات العملية ونصائح الإلقاء.',
+      '- يجب أن يكون shouldUpdateKhutbah = true، وقدّم في reply ملخصاً مطمئناً وموجزاً بأن الخطبة أصبحت جاهزة ومعتمدة للإلقاء.',
+    ].join('\n');
+  }
+
+  const promptText = [
+    currentKhutbah
+      ? `الخطبة الحالية (JSON):\n${JSON.stringify(currentKhutbah).slice(0, 20000)}`
+      : 'لا توجد خطبة حالية بعد — إذا طلب المستخدم أو أرفق ملفاً/صورة لخطبة، فأنشئ الخطبة كاملة وضع shouldUpdateKhutbah = true.',
+    historyText ? `\nسياق آخر رسائل المحادثة:\n${historyText}` : '',
+    ...parsedAttachments.textNotes,
+    `\nطلب الخطيب الآن:\n${taskDirective || 'اقرأ المرفق وطوّر منه خطبة شرعية موثّقة.'}`,
+    '\nالتزم بإرجاع JSON مطابق للمخطط: reply (رد عربي ودود وموجز)، shouldUpdateKhutbah (منطقي)، وkhutbah (الكائن الكامل المحدّث متى كان shouldUpdateKhutbah = true).',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const inputPayload =
+    parsedAttachments.blocks.length > 0
+      ? [...parsedAttachments.blocks, { type: 'text' as const, text: promptText }]
+      : promptText;
+
+  try {
+    const interaction = await runInteractionWithRetry(ai, {
+      model: 'gemini-helium',
+      system_instruction: `${KHUTBAH_SYSTEM_INSTRUCTION}\n\nأنت أيضاً محاور ذكي متواضع يساعد الخطيب في محادثة مستمرة لتعديل خطبته وقراءة صوره وملفاته وتركيب مقدمته الخاصة وإنهاء خطبته بأعلى جودة منبرية.`,
+      input: inputPayload,
+      store: false,
+      generation_config: { thinking_level: 'minimal' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: CHAT_KHUTBAH_SCHEMA,
+      },
+    });
+
+    const rawText = ((interaction as { output_text?: string })?.output_text || '').trim();
+    const parsed = safeParseJsonObject(rawText);
+    if (!parsed) {
+      return {
+        ok: false,
+        status: 502,
+        error: 'تعذّر تنسيق الرد في هذه اللحظة. يرجى إعادة المحاولة.',
+      };
+    }
+
+    const reply =
+      typeof parsed.reply === 'string' && parsed.reply.trim()
+        ? parsed.reply.trim()
+        : 'تم تنفيذ طلبك على الخطبة.';
+    const shouldUpdate = Boolean(parsed.shouldUpdateKhutbah || mode !== 'chat');
+    const khutbahRaw =
+      parsed.khutbah && typeof parsed.khutbah === 'object'
+        ? (parsed.khutbah as Record<string, unknown>)
+        : null;
+
+    if (shouldUpdate && khutbahRaw) {
+      const normalized = normalizeKhutbahPayload(khutbahRaw, {
+        occasionLabel:
+          typeof currentKhutbah?.occasion === 'string' ? currentKhutbah.occasion : OCCASIONS.friday,
+        durationLabel:
+          typeof currentKhutbah?.durationLabel === 'string' ? currentKhutbah.durationLabel : DURATIONS.medium,
+        monthFocus:
+          typeof currentKhutbah?.monthFocus === 'string' ? currentKhutbah.monthFocus : 'general',
+        qualityMode:
+          currentKhutbah?.qualityMode === 'scholarly' || currentKhutbah?.qualityMode === 'verified'
+            ? currentKhutbah.qualityMode
+            : 'fast',
+      });
+
+      const keepId =
+        typeof currentKhutbah?.id === 'string' && currentKhutbah.id ? currentKhutbah.id : normalized.id;
+
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          reply,
+          didUpdateKhutbah: true,
+          khutbah: {
+            ...normalized,
+            id: keepId,
+            webSources: Array.isArray(currentKhutbah?.webSources)
+              ? (currentKhutbah.webSources as KhutbahWebSourcePayload[])
+              : [],
+            status: mode === 'finalize' ? 'finalized' : 'draft',
+            finalizedAtMs: mode === 'finalize' ? Date.now() : undefined,
+            customIntroUsed: mode === 'mount_intro' ? true : Boolean(currentKhutbah?.customIntroUsed),
+          },
+        },
+      };
+    }
+
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        reply,
+        didUpdateKhutbah: false,
+      },
+    };
+  } catch (err) {
+    console.error('Khutbah chat error:', err);
+    const mapped = mapGeminiError(err);
+    return { ok: false, status: mapped.status, error: mapped.message };
+  }
 }
