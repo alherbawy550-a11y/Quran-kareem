@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, X } from 'lucide-react';
+import { Bell, Heart, VolumeX, X } from 'lucide-react';
 import { ActiveTab, AdminTab, SacredMonthId } from './types/app';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
@@ -27,11 +27,20 @@ import {
   AlertPrayerKey,
   PRAYER_AR_LABELS,
   PRAYER_CACHE_STORAGE_KEY,
+  SALAWAT_PHRASES,
   applyMinuteOffset,
   formatTime12h,
+  incrementSalawatCount,
+  isAdhanPlaying,
   loadPrayerAlertSettings,
   loadPrayerCalcPrefs,
+  loadSalawatSettings,
+  playAdhanAudio,
+  playSalawatChime,
   playSoftAdhanChime,
+  sendMishkatNotification,
+  speakSalawatArabic,
+  stopCurrentAdhan,
 } from './lib/prayerAlerts';
 import { PRAYER_CITIES, fetchPrayerTimesByCity } from './lib/quranApi';
 import { PrayerTimingsData } from './types/app';
@@ -68,22 +77,41 @@ function AppShell() {
   });
 
   const [reminderToast, setReminderToast] = useState<string | null>(null);
+  const [toastKind, setToastKind] = useState<'general' | 'adhan' | 'salawat'>('general');
+  const [adhanPlaying, setAdhanPlaying] = useState<boolean>(isAdhanPlaying);
   const firedRef = useRef<Set<string>>(new Set());
+  const salawatLastFiredRef = useRef<number>(Date.now());
+  const salawatIdxRef = useRef<number>(0);
 
-  const triggerReminder = useCallback((message: string) => {
-    setReminderToast(message);
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      try {
-        new Notification('تذكير مشكاة', {
-          body: message,
-          icon: './pwa-192x192.png',
-          dir: 'rtl',
-          lang: 'ar',
-        });
-      } catch {
-        // ignore browser notification errors in restricted contexts
-      }
-    }
+  const triggerReminder = useCallback(
+    (message: string, kind: 'general' | 'adhan' | 'salawat' = 'general') => {
+      setToastKind(kind);
+      setReminderToast(message);
+      const title =
+        kind === 'adhan'
+          ? 'حان الآن موعد الأذان — مشكاة'
+          : kind === 'salawat'
+          ? 'صلِّ على النبي ﷺ'
+          : 'تذكير من مشكاة';
+      void sendMishkatNotification(title, message, `mishkat-${kind}`);
+    },
+    []
+  );
+
+  useEffect(() => {
+    const onAdhanState = (e: Event) => {
+      const detail = (e as CustomEvent<{ playing?: boolean }>).detail;
+      setAdhanPlaying(Boolean(detail?.playing));
+    };
+    const onSalawatUpdated = () => {
+      salawatLastFiredRef.current = Date.now();
+    };
+    window.addEventListener('mishkat-adhan-state', onAdhanState);
+    window.addEventListener('mishkat-salawat-updated', onSalawatUpdated);
+    return () => {
+      window.removeEventListener('mishkat-adhan-state', onAdhanState);
+      window.removeEventListener('mishkat-salawat-updated', onSalawatUpdated);
+    };
   }, []);
 
   useEffect(() => {
@@ -136,10 +164,10 @@ function AppShell() {
         const key = `${dayStr}:${item.id}:${timeStr}`;
         if (firedRef.current.has(key)) return;
         firedRef.current.add(key);
-        triggerReminder(`${item.title} (${item.category})`);
+        triggerReminder(`${item.title} (${item.category})`, 'general');
       });
 
-      // Prayer time alerts
+      // Prayer time alerts + real Adhan audio
       const alertSettings = loadPrayerAlertSettings();
       if (alertSettings.enabled) {
         try {
@@ -165,9 +193,12 @@ function AppShell() {
                   const key = `${dayStr}:prayer:${pKey}`;
                   if (!firedRef.current.has(key)) {
                     firedRef.current.add(key);
-                    if (alertSettings.chimeEnabled) playSoftAdhanChime();
+                    if (alertSettings.chimeEnabled) {
+                      void playAdhanAudio(alertSettings.adhanVoiceId, alertSettings.adhanVolume);
+                    }
                     triggerReminder(
-                      `حان الآن موعد صلاة ${label} (${formatTime12h(pTime)}) — ${parsed.cityName || ''}`
+                      `حان الآن موعد صلاة ${label} (${formatTime12h(pTime)})${parsed.cityName ? ` — ${parsed.cityName}` : ''}`,
+                      'adhan'
                     );
                   }
                 } else if (alertSettings.preAlert10m && nowMins === prayerMins - 10) {
@@ -176,7 +207,8 @@ function AppShell() {
                     firedRef.current.add(key);
                     if (alertSettings.chimeEnabled) playSoftAdhanChime();
                     triggerReminder(
-                      `باقي 10 دقائق على صلاة ${label} (${formatTime12h(pTime)}) — استعد للصلاة`
+                      `باقي 10 دقائق على صلاة ${label} (${formatTime12h(pTime)}) — استعد للصلاة`,
+                      'general'
                     );
                   }
                 }
@@ -187,17 +219,34 @@ function AppShell() {
           // ignore cache parse errors
         }
       }
+
+      // Periodic Salawat reminder («صلِّ على النبي ﷺ»)
+      const salawat = loadSalawatSettings();
+      if (salawat.enabled) {
+        const intervalMs = salawat.intervalMinutes * 60_000;
+        if (Date.now() - salawatLastFiredRef.current >= intervalMs) {
+          salawatLastFiredRef.current = Date.now();
+          const phrase = SALAWAT_PHRASES[salawatIdxRef.current % SALAWAT_PHRASES.length];
+          salawatIdxRef.current += 1;
+          if (salawat.chimeEnabled) playSalawatChime();
+          if (salawat.voiceEnabled) {
+            window.setTimeout(() => speakSalawatArabic(), 350);
+          }
+          triggerReminder(phrase, 'salawat');
+        }
+      }
     };
 
-    const timer = window.setInterval(checkRemindersAndPrayers, 20000);
+    const timer = window.setInterval(checkRemindersAndPrayers, 15000);
     return () => window.clearInterval(timer);
   }, [triggerReminder]);
 
   useEffect(() => {
     if (!reminderToast) return;
-    const timeout = window.setTimeout(() => setReminderToast(null), 9000);
+    const ms = toastKind === 'adhan' ? 45000 : toastKind === 'salawat' ? 18000 : 9000;
+    const timeout = window.setTimeout(() => setReminderToast(null), ms);
     return () => window.clearTimeout(timeout);
-  }, [reminderToast]);
+  }, [reminderToast, toastKind]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -307,7 +356,7 @@ function AppShell() {
           />
         )}
         {activeTab === 'wellness' && <WellnessView />}
-        {activeTab === 'tasbeeh' && <TasbeehView />}
+        {activeTab === 'tasbeeh' && <TasbeehView onShare={setShareTarget} />}
         {activeTab === 'prayers' && <PrayerTimesView />}
         {activeTab === 'community' && <CommunityView />}
         {activeTab === 'account' && (
@@ -336,26 +385,73 @@ function AppShell() {
       {reminderToast && (
         <div
           role="alert"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,440px)] flex items-start gap-3 rounded-xl border border-[#C9A45C]/60 bg-[#FEFDF9] dark:bg-[#17211C] shadow-lg p-4 text-right"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,460px)] rounded-xl border border-[#C9A45C]/70 bg-[#FEFDF9] dark:bg-[#17211C] shadow-xl p-4 text-right space-y-3"
         >
-          <Bell className="w-5 h-5 text-[#144535] dark:text-[#C9A45C] shrink-0 mt-0.5" />
-          <div className="flex-1 min-w-0">
-            <div className="text-xs font-semibold text-[#8A6A2F] dark:text-[#C9A45C]">
-              تذكير من مشكاة
+          <div className="flex items-start gap-3">
+            <Bell className="w-5 h-5 text-[#144535] dark:text-[#C9A45C] shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <div className="text-xs font-semibold text-[#8A6A2F] dark:text-[#C9A45C]">
+                {toastKind === 'adhan'
+                  ? 'حان الآن موعد الأذان'
+                  : toastKind === 'salawat'
+                  ? 'صلِّ على النبي ﷺ'
+                  : 'تذكير من مشكاة'}
+              </div>
+              <p className="text-sm text-[#1B1E1C] dark:text-[#F2EFE9] leading-relaxed mt-0.5">
+                {reminderToast}
+              </p>
             </div>
-            <p className="text-sm text-[#1B1E1C] dark:text-[#F2EFE9] leading-relaxed mt-0.5">
-              {reminderToast}
-            </p>
+            <button
+              type="button"
+              onClick={() => setReminderToast(null)}
+              aria-label="إغلاق التنبيه"
+              className="p-1 rounded-lg text-[#5C615B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setReminderToast(null)}
-            aria-label="إغلاق التنبيه"
-            className="p-1 rounded-lg text-[#5C615B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {(toastKind === 'adhan' || adhanPlaying || toastKind === 'salawat') && (
+            <div className="flex flex-wrap items-center gap-2 pr-8">
+              {(toastKind === 'adhan' || adhanPlaying) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    stopCurrentAdhan();
+                    if (toastKind === 'adhan') setReminderToast(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#9F2D20] text-white text-xs font-medium hover:bg-[#842419] transition-colors"
+                >
+                  <VolumeX className="w-3.5 h-3.5" />
+                  إيقاف الأذان
+                </button>
+              )}
+              {toastKind === 'salawat' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    incrementSalawatCount();
+                    setReminderToast(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C9A45C] text-[#1B1E1C] text-xs font-semibold hover:bg-[#B89249] transition-colors"
+                >
+                  <Heart className="w-3.5 h-3.5" />
+                  صلّيت عليه ﷺ
+                </button>
+              )}
+            </div>
+          )}
         </div>
+      )}
+
+      {!reminderToast && adhanPlaying && (
+        <button
+          type="button"
+          onClick={stopCurrentAdhan}
+          className="fixed top-20 left-4 z-50 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-[#9F2D20] text-white text-xs font-semibold shadow-lg hover:bg-[#842419] transition-colors"
+        >
+          <VolumeX className="w-4 h-4" />
+          إيقاف الأذان
+        </button>
       )}
     </div>
   );

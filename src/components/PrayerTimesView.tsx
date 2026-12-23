@@ -1,39 +1,58 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   Bell,
   BellRing,
+  CheckCircle2,
   Compass,
+  Heart,
   Loader2,
   MapPin,
   Navigation,
+  RefreshCw,
   SlidersHorizontal,
+  Square,
   Volume2,
 } from 'lucide-react';
 import {
   PRAYER_CITIES,
+  calculateDistanceToKaabaKm,
   calculateQiblaBearing,
+  fetchIpLocationFallback,
   fetchPrayerTimesByCity,
   fetchPrayerTimesByCoords,
+  findNearestPrayerCity,
 } from '../lib/quranApi';
 import {
+  ADHAN_VOICES,
+  AdhanVoiceId,
   AlertPrayerKey,
   PRAYER_AR_LABELS,
   PRAYER_CACHE_STORAGE_KEY,
   PRAYER_CALC_METHODS,
   PrayerAlertSettings,
   PrayerCalcPrefs,
+  SalawatReminderSettings,
   applyMinuteOffset,
   formatTime12h,
+  incrementSalawatCount,
+  isAdhanPlaying,
   loadPrayerAlertSettings,
   loadPrayerCalcPrefs,
-  playSoftAdhanChime,
+  loadSalawatSettings,
+  playAdhanAudio,
+  playSalawatChime,
   savePrayerAlertSettings,
   savePrayerCalcPrefs,
+  saveSalawatSettings,
+  sendMishkatNotification,
+  speakSalawatArabic,
+  stopCurrentAdhan,
 } from '../lib/prayerAlerts';
 import { PrayerCity, PrayerTimingsData } from '../types/app';
 
 const ALERT_KEYS: AlertPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
+const SALAWAT_INTERVALS: SalawatReminderSettings['intervalMinutes'][] = [5, 10, 15, 30, 60];
 
 const PRAYER_LIST: {
   key: keyof Pick<PrayerTimingsData, 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha'>;
@@ -47,6 +66,14 @@ const PRAYER_LIST: {
   { key: 'Isha', label: 'العشاء' },
 ];
 
+type OrientationEventWithWebkit = DeviceOrientationEvent & {
+  webkitCompassHeading?: number;
+};
+
+type OrientationConstructorWithPermission = typeof DeviceOrientationEvent & {
+  requestPermission?: () => Promise<'granted' | 'denied'>;
+};
+
 function parseTimeToMinutes(hhmm: string): number | null {
   const parts = hhmm.split(':');
   if (parts.length < 2) return null;
@@ -59,7 +86,6 @@ function parseTimeToMinutes(hhmm: string): number | null {
 function formatMinuteDiff(minsA: number | null, minsB: number | null): string {
   if (minsA === null || minsB === null) return '—';
   let diff = minsB - minsA;
-  // Normalize across midnight for closest difference
   if (diff > 720) diff -= 1440;
   if (diff < -720) diff += 1440;
   if (diff === 0) return 'متطابق';
@@ -88,32 +114,82 @@ export const PrayerTimesView: React.FC = () => {
       return 'makkah';
     }
   });
-  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(null);
-  const [customLocationLabel, setCustomLocationLabel] = useState<string | null>(null);
+  const [coords, setCoords] = useState<{ lat: number; lng: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem('mishkat_prayer_coords_v1');
+      if (!raw) return null;
+      const p = JSON.parse(raw) as { lat?: number; lng?: number };
+      return Number.isFinite(p.lat) && Number.isFinite(p.lng)
+        ? { lat: Number(p.lat), lng: Number(p.lng) }
+        : null;
+    } catch {
+      return null;
+    }
+  });
+  const [customLocationLabel, setCustomLocationLabel] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem('mishkat_prayer_custom_label_v1');
+    } catch {
+      return null;
+    }
+  });
   const [rawTimings, setRawTimings] = useState<PrayerTimingsData | null>(null);
   const [compareTimings, setCompareTimings] = useState<PrayerTimingsData | null>(null);
   const [loading, setLoading] = useState(true);
   const [compareLoading, setCompareLoading] = useState(false);
+  const [locationNotice, setLocationNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [geoLoading, setGeoLoading] = useState(false);
   const [showCalcSettings, setShowCalcSettings] = useState(false);
   const [nowTick, setNowTick] = useState(() => new Date());
   const [alerts, setAlerts] = useState<PrayerAlertSettings>(loadPrayerAlertSettings);
+  const [salawat, setSalawat] = useState<SalawatReminderSettings>(loadSalawatSettings);
   const [calcPrefs, setCalcPrefs] = useState<PrayerCalcPrefs>(loadPrayerCalcPrefs);
+  const [adhanPlaying, setAdhanPlaying] = useState<boolean>(isAdhanPlaying);
   const [notifStatus, setNotifStatus] = useState<NotificationPermission | 'unsupported'>(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
   });
   const [testToast, setTestToast] = useState<string | null>(null);
 
+  // Live Qibla compass state
+  const [compassActive, setCompassActive] = useState(false);
+  const [compassStatus, setCompassStatus] = useState<string | null>(null);
+  const [deviceHeading, setDeviceHeading] = useState<number>(0);
+  const [manualHeading, setManualHeading] = useState<number>(0);
+  const alignedVibratedRef = useRef(false);
+
   const compareCity = useMemo(
-    () => PRAYER_CITIES.find((c) => c.id === compareCityId) || PRAYER_CITIES.find((c) => c.id === 'makkah') || PRAYER_CITIES[0],
+    () =>
+      PRAYER_CITIES.find((c) => c.id === compareCityId) ||
+      PRAYER_CITIES.find((c) => c.id === 'makkah') ||
+      PRAYER_CITIES[0],
     [compareCityId]
   );
+
+  // Keep synced with global Adhan playback & Salawat counter updates
+  useEffect(() => {
+    const onAdhanState = (e: Event) => {
+      const detail = (e as CustomEvent<{ playing?: boolean }>).detail;
+      setAdhanPlaying(Boolean(detail?.playing));
+    };
+    const onSalawatUpdate = () => setSalawat(loadSalawatSettings());
+    window.addEventListener('mishkat-adhan-state', onAdhanState);
+    window.addEventListener('mishkat-salawat-updated', onSalawatUpdate);
+    return () => {
+      window.removeEventListener('mishkat-adhan-state', onAdhanState);
+      window.removeEventListener('mishkat-salawat-updated', onSalawatUpdate);
+    };
+  }, []);
 
   const updateAlerts = (next: PrayerAlertSettings) => {
     setAlerts(next);
     savePrayerAlertSettings(next);
+  };
+
+  const updateSalawat = (next: SalawatReminderSettings) => {
+    setSalawat(next);
+    saveSalawatSettings(next);
   };
 
   const updateCalcPrefs = (next: PrayerCalcPrefs) => {
@@ -129,29 +205,46 @@ export const PrayerTimesView: React.FC = () => {
     try {
       const res = await Notification.requestPermission();
       setNotifStatus(res);
+      if (res === 'granted') {
+        await sendMishkatNotification(
+          'مشكاة — الإشعارات مفعّلة ✓',
+          'ستصلك تنبيهات الأذان وتذكير الصلاة على النبي ﷺ بإذن الله.',
+          'mishkat-welcome'
+        );
+      }
     } catch {
       // ignore
     }
   };
 
-  const triggerTestAdhan = () => {
-    const sampleTime = rawTimings ? formatTime12h(applyMinuteOffset(rawTimings.Fajr, calcPrefs.offsetMinutes)) : '5:14 ص';
-    const msg = `تجربة تنبيه الصلاة: حان الآن موعد صلاة الفجر (${sampleTime}) حسب توقيت مدينتك`;
+  const showTempToast = (msg: string) => {
     setTestToast(msg);
-    window.setTimeout(() => setTestToast(null), 5000);
-    if (alerts.chimeEnabled) playSoftAdhanChime();
-    if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-      try {
-        new Notification('تنبيه مواقيت الصلاة — مشكاة', {
-          body: msg,
-          icon: './pwa-192x192.png',
-          dir: 'rtl',
-          lang: 'ar',
-        });
-      } catch {
-        // ignore
-      }
+    window.setTimeout(() => setTestToast(null), 6500);
+  };
+
+  const triggerTestAdhan = async () => {
+    const sampleTime = rawTimings
+      ? formatTime12h(applyMinuteOffset(rawTimings.Fajr, calcPrefs.offsetMinutes))
+      : '5:15 ص';
+    const voiceLabel =
+      ADHAN_VOICES.find((v) => v.id === alerts.adhanVoiceId)?.label || 'الأذان';
+    const msg = `تجربة الأذان (${voiceLabel}): حان الآن موعد الصلاة (${sampleTime})`;
+    showTempToast(msg);
+    const mode = await playAdhanAudio(alerts.adhanVoiceId, alerts.adhanVolume);
+    if (mode === 'chime' && alerts.adhanVoiceId !== 'chime') {
+      showTempToast('تعذّر تشغيل التسجيل الخارجي الآن، فتم تشغيل النغمة الهادئة البديلة.');
     }
+    await sendMishkatNotification('تجربة الأذان — مشكاة', msg, 'mishkat-adhan-test');
+  };
+
+  const triggerTestSalawat = async () => {
+    const msg = 'اللهم صلِّ وسلِّم على نبينا محمد ﷺ';
+    showTempToast(`تذكير: ${msg}`);
+    if (salawat.chimeEnabled) playSalawatChime();
+    if (salawat.voiceEnabled) {
+      window.setTimeout(() => speakSalawatArabic(), salawat.chimeEnabled ? 350 : 0);
+    }
+    await sendMishkatNotification('صلِّ على النبي ﷺ — مشكاة', msg, 'mishkat-salawat-test');
   };
 
   useEffect(() => {
@@ -159,39 +252,32 @@ export const PrayerTimesView: React.FC = () => {
     return () => window.clearInterval(id);
   }, []);
 
-  // Fetch main city / GPS prayer times
-  useEffect(() => {
-    let active = true;
+  // Fetch main city / GPS prayer times (with offline astronomical fallback inside quranApi.ts)
+  const loadSchedule = useCallback(async () => {
     setLoading(true);
     setError(null);
+    try {
+      const data = coords
+        ? await fetchPrayerTimesByCoords(
+            coords.lat,
+            coords.lng,
+            calcPrefs.methodOverride === 'auto' ? 5 : calcPrefs.methodOverride,
+            calcPrefs.school
+          )
+        : await fetchPrayerTimesByCity(selectedCity, calcPrefs.methodOverride, calcPrefs.school);
+      setRawTimings(data);
+    } catch (err) {
+      setError((err as Error).message || 'تعذّر تحميل مواقيت الصلاة.');
+    } finally {
+      setLoading(false);
+    }
+  }, [coords, selectedCity, calcPrefs.methodOverride, calcPrefs.school]);
 
-    const request = coords
-      ? fetchPrayerTimesByCoords(
-          coords.lat,
-          coords.lng,
-          calcPrefs.methodOverride === 'auto' ? 5 : calcPrefs.methodOverride,
-          calcPrefs.school
-        )
-      : fetchPrayerTimesByCity(selectedCity, calcPrefs.methodOverride, calcPrefs.school);
+  useEffect(() => {
+    void loadSchedule();
+  }, [loadSchedule]);
 
-    request
-      .then((data) => {
-        if (!active) return;
-        setRawTimings(data);
-        setLoading(false);
-      })
-      .catch((err: Error) => {
-        if (!active) return;
-        setError(err.message || 'تعذّر تحميل مواقيت الصلاة.');
-        setLoading(false);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [selectedCity, coords, calcPrefs.methodOverride, calcPrefs.school]);
-
-  // Apply manual offset (for Egypt DST or local mosque precision)
+  // Apply manual offset
   const timings = useMemo<PrayerTimingsData | null>(() => {
     if (!rawTimings) return null;
     const off = calcPrefs.offsetMinutes;
@@ -246,13 +332,31 @@ export const PrayerTimesView: React.FC = () => {
     };
   }, [compareCity, calcPrefs.school]);
 
+  const applyDetectedCoords = (lat: number, lng: number, label: string, notice: string) => {
+    const nearest = findNearestPrayerCity(lat, lng);
+    setCoords({ lat, lng });
+    setSelectedCity(nearest.city);
+    setCustomLocationLabel(label);
+    setLocationNotice(notice);
+    try {
+      localStorage.setItem('mishkat_prayer_coords_v1', JSON.stringify({ lat, lng }));
+      localStorage.setItem('mishkat_prayer_custom_label_v1', label);
+      localStorage.setItem('mishkat_prayer_city', nearest.city.id);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSelectCity = (cityId: string) => {
     const found = PRAYER_CITIES.find((c) => c.id === cityId);
     if (!found) return;
     setCoords(null);
     setCustomLocationLabel(null);
+    setLocationNotice(null);
     setSelectedCity(found);
     try {
+      localStorage.removeItem('mishkat_prayer_coords_v1');
+      localStorage.removeItem('mishkat_prayer_custom_label_v1');
       localStorage.setItem('mishkat_prayer_city', cityId);
     } catch {
       // ignore
@@ -268,33 +372,139 @@ export const PrayerTimesView: React.FC = () => {
     }
   };
 
-  const handleUseLocation = () => {
-    if (!navigator.geolocation) {
-      setError('المتصفح لا يدعم تحديد الموقع الجغرافي.');
-      return;
-    }
+  // Resilient 3-stage Geolocation: High-accuracy GPS -> Low-accuracy GPS -> IP Geo fallback
+  const handleUseLocation = async () => {
     setGeoLoading(true);
     setError(null);
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        setCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
-        setCustomLocationLabel('موقعك الحالي (GPS)');
+    setLocationNotice(null);
+
+    const tryGps = (highAccuracy: boolean, timeout: number) =>
+      new Promise<GeolocationPosition>((resolve, reject) => {
+        if (!navigator.geolocation) {
+          reject(new Error('unsupported'));
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(resolve, reject, {
+          enableHighAccuracy: highAccuracy,
+          timeout,
+          maximumAge: 120_000,
+        });
+      });
+
+    try {
+      let pos: GeolocationPosition;
+      try {
+        pos = await tryGps(true, 9000);
+      } catch (firstErr) {
+        const code = (firstErr as GeolocationPositionError)?.code;
+        if (code === 1) throw firstErr; // Permission denied — skip 2nd GPS try, go straight to IP
+        pos = await tryGps(false, 10000);
+      }
+      const { latitude, longitude } = pos.coords;
+      const nearest = findNearestPrayerCity(latitude, longitude);
+      const label =
+        nearest.distanceKm <= 60
+          ? `${nearest.city.nameAr} (GPS)`
+          : 'موقعك الدقيق الحالي (GPS)';
+      applyDetectedCoords(
+        latitude,
+        longitude,
+        label,
+        `تم تحديد موقعك بدقة عبر GPS (خط عرض ${latitude.toFixed(3)}، خط طول ${longitude.toFixed(3)}).`
+      );
+      setGeoLoading(false);
+      return;
+    } catch {
+      // Fall back smoothly to IP geolocation so it STILL works on desktop/blocked GPS
+      const ipLoc = await fetchIpLocationFallback();
+      if (ipLoc) {
+        applyDetectedCoords(
+          ipLoc.lat,
+          ipLoc.lng,
+          ipLoc.label,
+          'لم يتوفر GPS المباشر، فتم تحديد أقرب موقع عبر الشبكة تلقائياً. يمكنك اختيار مدينتك بدقة من القائمة أيضاً.'
+        );
         setGeoLoading(false);
-      },
-      () => {
-        setError('تعذّر الوصول لموقعك. يمكنك اختيار مدينتك من القائمة.');
-        setGeoLoading(false);
-      },
-      { timeout: 8000 }
-    );
+        return;
+      }
+      setError('تعذّر تحديد موقعك تلقائياً. تأكد من السماح بصلاحية الموقع أو اختر مدينتك من القائمة.');
+      setGeoLoading(false);
+    }
+  };
+
+  // Live Compass listener
+  useEffect(() => {
+    if (!compassActive) return;
+
+    const handleOrientation = (ev: Event) => {
+      const event = ev as OrientationEventWithWebkit;
+      let heading: number | null = null;
+      if (typeof event.webkitCompassHeading === 'number' && Number.isFinite(event.webkitCompassHeading)) {
+        heading = event.webkitCompassHeading;
+      } else if (typeof event.alpha === 'number' && Number.isFinite(event.alpha)) {
+        heading = (360 - event.alpha) % 360;
+      }
+      if (heading !== null) {
+        setDeviceHeading(((heading % 360) + 360) % 360);
+        setCompassStatus('البوصلة الحية تعمل الآن — حرّك الهاتف على شكل رقم 8 للمعايرة عند الحاجة.');
+      }
+    };
+
+    const win = window as Window & {
+      ondeviceorientationabsolute?: unknown;
+    };
+    const eventName =
+      'ondeviceorientationabsolute' in win ? 'deviceorientationabsolute' : 'deviceorientation';
+
+    window.addEventListener(eventName, handleOrientation);
+    return () => {
+      window.removeEventListener(eventName, handleOrientation);
+    };
+  }, [compassActive]);
+
+  const handleToggleCompass = async () => {
+    if (compassActive) {
+      setCompassActive(false);
+      setCompassStatus(null);
+      return;
+    }
+
+    if (typeof window === 'undefined' || !('DeviceOrientationEvent' in window)) {
+      setCompassStatus(
+        'جهازك الحالي لا يحتوي على مستشعر بوصلة. استخدم شريط المعايرة اليدوي بالأسفل.'
+      );
+      return;
+    }
+
+    const OrientationCtor = window.DeviceOrientationEvent as OrientationConstructorWithPermission;
+    if (typeof OrientationCtor.requestPermission === 'function') {
+      try {
+        const perm = await OrientationCtor.requestPermission();
+        if (perm !== 'granted') {
+          setCompassStatus(
+            'لم يُسمح بالوصول إلى البوصلة. يمكنك استخدام شريط التدوير اليدوي بالأسفل.'
+          );
+          return;
+        }
+      } catch {
+        setCompassStatus('تعذّر طلب إذن البوصلة. يمكنك استخدام شريط التدوير اليدوي.');
+        return;
+      }
+    }
+
+    setCompassActive(true);
+    setCompassStatus('جاري قراءة مستشعر البوصلة... على الكمبيوتر استخدم التدوير اليدوي.');
   };
 
   const activeMethodId =
     calcPrefs.methodOverride === 'auto'
-      ? (coords ? 5 : selectedCity.defaultMethod ?? 5)
+      ? coords
+        ? 5
+        : selectedCity.defaultMethod ?? 5
       : calcPrefs.methodOverride;
   const activeMethodLabel =
-    PRAYER_CALC_METHODS.find((m) => m.id === activeMethodId)?.label || 'الهيئة المصرية العامة للمساحة';
+    PRAYER_CALC_METHODS.find((m) => m.id === activeMethodId)?.label ||
+    'الهيئة المصرية العامة للمساحة';
 
   const activeLat = coords?.lat ?? selectedCity.lat;
   const activeLng = coords?.lng ?? selectedCity.lng;
@@ -302,6 +512,29 @@ export const PrayerTimesView: React.FC = () => {
     () => Math.round(calculateQiblaBearing(activeLat, activeLng)),
     [activeLat, activeLng]
   );
+  const kaabaDistanceKm = useMemo(
+    () => calculateDistanceToKaabaKm(activeLat, activeLng),
+    [activeLat, activeLng]
+  );
+
+  // Effective heading (live sensor when active, else manual calibration slider)
+  const effectiveHeading = compassActive ? deviceHeading : manualHeading;
+  const relativeQiblaAngle = ((qiblaBearing - effectiveHeading) % 360 + 360) % 360;
+  const diffFromAligned = Math.min(relativeQiblaAngle, 360 - relativeQiblaAngle);
+  const isAlignedWithQibla = (compassActive || manualHeading > 0) && diffFromAligned <= 8;
+
+  useEffect(() => {
+    if (isAlignedWithQibla && compassActive && !alignedVibratedRef.current) {
+      alignedVibratedRef.current = true;
+      try {
+        navigator.vibrate?.([40, 40, 80]);
+      } catch {
+        // ignore
+      }
+    } else if (!isAlignedWithQibla) {
+      alignedVibratedRef.current = false;
+    }
+  }, [isAlignedWithQibla, compassActive]);
 
   const nextPrayerInfo = useMemo(() => {
     if (!timings) return null;
@@ -373,7 +606,7 @@ export const PrayerTimesView: React.FC = () => {
                 if (e.target.value !== 'custom') handleSelectCity(e.target.value);
               }}
               aria-label="اختيار المدينة"
-              className="text-sm bg-transparent text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none"
+              className="text-sm bg-transparent text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none max-w-[200px]"
             >
               {customLocationLabel && <option value="custom">{customLocationLabel}</option>}
               <optgroup label="محافظات مصر">
@@ -395,12 +628,26 @@ export const PrayerTimesView: React.FC = () => {
 
           <button
             type="button"
-            onClick={handleUseLocation}
+            onClick={() => void handleUseLocation()}
             disabled={geoLoading}
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium transition-colors disabled:opacity-60 whitespace-nowrap"
           >
-            {geoLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Navigation className="w-3.5 h-3.5" />}
+            {geoLoading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Navigation className="w-3.5 h-3.5" />
+            )}
             تحديد موقعي
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void loadSchedule()}
+            title="تحديث المواقيت"
+            aria-label="تحديث المواقيت"
+            className="p-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
           </button>
 
           <button
@@ -418,6 +665,14 @@ export const PrayerTimesView: React.FC = () => {
         </div>
       </div>
 
+      {/* Location feedback */}
+      {locationNotice && (
+        <div className="border border-[#144535]/25 dark:border-[#C9A45C]/30 rounded-xl bg-[#144535]/5 dark:bg-[#1A2A23] px-4 py-3 text-xs text-[#144535] dark:text-[#E4C98B] flex items-center gap-2">
+          <CheckCircle2 className="w-4 h-4 shrink-0" />
+          <span>{locationNotice}</span>
+        </div>
+      )}
+
       {/* Accuracy / DST Adjustment Panel */}
       {showCalcSettings && (
         <section className="rounded-2xl border border-[#C9A45C]/50 bg-[#FEFDF9] dark:bg-[#15201B] p-5 sm:p-6 space-y-5">
@@ -427,7 +682,7 @@ export const PrayerTimesView: React.FC = () => {
                 ضبط دقة المواقيت والتوقيت الصيفي
               </h2>
               <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-0.5">
-                اختر طريقة الحساب الرسمية لبلدك أو عدّل التوقيت (± ساعة للتوقيت الصيفي في مصر أو دقائق للمطابقة مع المسجد).
+                اختر طريقة الحساب الرسمية لبلدك أو عدّل التوقيت (± ساعة للتوقيت الصيفي أو دقائق للمطابقة مع المسجد).
               </p>
             </div>
             <button
@@ -481,7 +736,9 @@ export const PrayerTimesView: React.FC = () => {
 
             <div className="space-y-1.5">
               <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
-                تعديل الوقت اليدوي: {calcPrefs.offsetMinutes > 0 ? `+${calcPrefs.offsetMinutes}` : calcPrefs.offsetMinutes} دقيقة
+                تعديل الوقت اليدوي:{' '}
+                {calcPrefs.offsetMinutes > 0 ? `+${calcPrefs.offsetMinutes}` : calcPrefs.offsetMinutes}{' '}
+                دقيقة
               </label>
               <div className="flex flex-wrap items-center gap-1.5">
                 {[
@@ -531,7 +788,7 @@ export const PrayerTimesView: React.FC = () => {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Prayer Schedule */}
+        {/* Prayer Schedule & Alert Controls */}
         <section className="lg:col-span-8 space-y-6">
           {nextPrayerInfo && !loading && (
             <div className="rounded-2xl bg-[#144535] dark:bg-[#1C382E] text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -581,6 +838,262 @@ export const PrayerTimesView: React.FC = () => {
               })}
             </div>
           ) : null}
+
+          {/* Full Adhan Audio & Notification Panel */}
+          <div className="border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
+                  <Bell className="w-5 h-5 text-[#144535] dark:text-[#C9A45C]" />
+                  الأذان الصوتي وتنبيهات الصلاة
+                </h2>
+                <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
+                  يعمل الأذان بصوت حقيقي مع إشعار الجهاز فور دخول وقت الصلاة (طالما الصفحة مفتوحة في المتصفح أو التطبيق).
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {notifStatus === 'default' && (
+                  <button
+                    type="button"
+                    onClick={() => void requestNotif()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
+                  >
+                    <BellRing className="w-3.5 h-3.5" />
+                    تفعيل إشعارات الجهاز
+                  </button>
+                )}
+                {notifStatus === 'granted' && (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#144535]/10 text-[#144535] dark:bg-[#2E7D63]/20 dark:text-[#98C9B7] text-[11px] font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    الإشعارات مفعّلة
+                  </span>
+                )}
+                {adhanPlaying ? (
+                  <button
+                    type="button"
+                    onClick={stopCurrentAdhan}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white text-xs font-medium"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    إيقاف الأذان
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void triggerTestAdhan()}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#C9A45C] bg-[#C9A45C]/12 hover:bg-[#C9A45C]/25 text-xs font-semibold text-[#7A5C24] dark:text-[#E4C98B]"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    تشغيل الأذان الآن
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {notifStatus === 'denied' && (
+              <p className="text-xs text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/40 rounded-lg px-4 py-2.5">
+                إشعارات المتصفح محظورة حالياً. يمكنك السماح بها من أيقونة القفل بجانب رابط الموقع لتصلك تنبيهات الأذان وصلِّ على النبي.
+              </p>
+            )}
+
+            {testToast && (
+              <p className="text-xs text-[#144535] dark:text-[#E4C98B] bg-[#144535]/10 dark:bg-[#2E7D63]/20 rounded-lg px-4 py-2.5">
+                {testToast}
+              </p>
+            )}
+
+            {/* Mu'adhdhin voice selector + Volume */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9]">
+                  صوت المؤذن
+                </label>
+                <select
+                  value={alerts.adhanVoiceId}
+                  onChange={(e) =>
+                    updateAlerts({ ...alerts, adhanVoiceId: e.target.value as AdhanVoiceId })
+                  }
+                  className="w-full px-3.5 py-2.5 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
+                >
+                  {ADHAN_VOICES.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.label} — {v.subtitle}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+                  مستوى صوت الأذان: {Math.round(alerts.adhanVolume * 100)}%
+                </label>
+                <input
+                  type="range"
+                  min={0.1}
+                  max={1}
+                  step={0.05}
+                  value={alerts.adhanVolume}
+                  onChange={(e) =>
+                    updateAlerts({ ...alerts, adhanVolume: Number(e.target.value) })
+                  }
+                  className="w-full accent-[#144535] mt-2 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-5 text-xs text-[#1B1E1C] dark:text-[#F2EFE9]">
+              <label className="inline-flex items-center gap-2 font-medium cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alerts.enabled}
+                  onChange={() => updateAlerts({ ...alerts, enabled: !alerts.enabled })}
+                  className="w-4 h-4 accent-[#144535]"
+                />
+                تفعيل الأذان التلقائي
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alerts.preAlert10m}
+                  onChange={() => updateAlerts({ ...alerts, preAlert10m: !alerts.preAlert10m })}
+                  className="w-4 h-4 accent-[#144535]"
+                />
+                تذكير قبل الأذان بـ 10 دقائق
+              </label>
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={alerts.chimeEnabled}
+                  onChange={() => updateAlerts({ ...alerts, chimeEnabled: !alerts.chimeEnabled })}
+                  className="w-4 h-4 accent-[#144535]"
+                />
+                تشغيل الصوت عند التنبيه
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+              {ALERT_KEYS.map((key) => {
+                const active = alerts.prayers[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() =>
+                      updateAlerts({
+                        ...alerts,
+                        prayers: { ...alerts.prayers, [key]: !active },
+                      })
+                    }
+                    className={`py-2.5 px-3 rounded-lg border text-xs font-medium transition-colors ${
+                      active && alerts.enabled
+                        ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#2E7D63] dark:border-[#2E7D63]'
+                        : 'border-[#D8D0C1] dark:border-[#2F4038] text-[#5C615B] dark:text-[#A9B1A9]'
+                    }`}
+                  >
+                    {PRAYER_AR_LABELS[key]}
+                    {active && alerts.enabled ? ' · مفعّل' : ''}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Dedicated Periodic Salawat («صلِّ على النبي ﷺ») Reminder Card */}
+          <div className="border border-[#C9A45C]/55 rounded-2xl bg-gradient-to-l from-[#144535]/[0.06] to-transparent dark:from-[#C9A45C]/12 dark:bg-[#17211C] p-6 space-y-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
+                  <Heart className="w-5 h-5 text-[#8A6A2F] dark:text-[#E4C98B]" />
+                  تذكير «صلِّ على النبي ﷺ» الدوري
+                </h2>
+                <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
+                  يُذكّرك الموقع بصوت عربي وإشعار هادئ بالصلاة على النبي ﷺ تلقائياً أينما كنت تتصفّح المنصة.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const next = { ...salawat, enabled: !salawat.enabled };
+                  updateSalawat(next);
+                  if (next.enabled && notifStatus === 'default') {
+                    void requestNotif();
+                  }
+                }}
+                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
+                  salawat.enabled
+                    ? 'bg-[#144535] text-white dark:bg-[#C9A45C] dark:text-[#101714]'
+                    : 'border border-[#C9A45C] text-[#7A5C24] dark:text-[#E4C98B] hover:bg-[#C9A45C]/15'
+                }`}
+              >
+                {salawat.enabled ? 'التذكير مفعّل ✓' : 'تفعيل التذكير الآن'}
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-[#5C615B] dark:text-[#A9B1A9] ml-1">التكرار كل:</span>
+              {SALAWAT_INTERVALS.map((mins) => (
+                <button
+                  key={mins}
+                  type="button"
+                  onClick={() => updateSalawat({ ...salawat, intervalMinutes: mins })}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium tabular-nums transition-colors ${
+                    salawat.intervalMinutes === mins
+                      ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#2E7D63] dark:border-[#2E7D63]'
+                      : 'border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]'
+                  }`}
+                >
+                  {mins === 60 ? 'ساعة' : `${mins} د`}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70">
+              <div className="flex flex-wrap items-center gap-4 text-xs text-[#1B1E1C] dark:text-[#F2EFE9]">
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={salawat.voiceEnabled}
+                    onChange={() =>
+                      updateSalawat({ ...salawat, voiceEnabled: !salawat.voiceEnabled })
+                    }
+                    className="w-4 h-4 accent-[#144535]"
+                  />
+                  نطق «اللهم صلِّ وسلم على نبينا محمد»
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={salawat.chimeEnabled}
+                    onChange={() =>
+                      updateSalawat({ ...salawat, chimeEnabled: !salawat.chimeEnabled })
+                    }
+                    className="w-4 h-4 accent-[#144535]"
+                  />
+                  نغمة هادئة
+                </label>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    incrementSalawatCount();
+                    setSalawat(loadSalawatSettings());
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C9A45C]/20 hover:bg-[#C9A45C]/30 text-[#7A5C24] dark:text-[#F4DDA8] text-xs font-semibold tabular-nums"
+                >
+                  صلّيت عليه ﷺ ({salawat.dailyCount.toLocaleString('ar-EG')})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void triggerTestSalawat()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  تجربة
+                </button>
+              </div>
+            </div>
+          </div>
 
           {/* Side-by-Side City Comparison */}
           <section className="rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FEFDF9] dark:bg-[#17211C] p-6 space-y-5">
@@ -660,145 +1173,150 @@ export const PrayerTimesView: React.FC = () => {
               </div>
             )}
           </section>
-
-          {/* Prayer Alerts Control Panel */}
-          <div className="border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] p-6 space-y-5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
-                  <Bell className="w-5 h-5 text-[#144535] dark:text-[#C9A45C]" />
-                  تنبيهات الأذان ومواقيت الصلاة
-                </h2>
-                <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
-                  تصلك إشعارات داخل المنصة والمتصفح عند دخول وقت الصلاة أو قبلها بـ 10 دقائق.
-                </p>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {notifStatus === 'default' && (
-                  <button
-                    type="button"
-                    onClick={() => void requestNotif()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium"
-                  >
-                    <BellRing className="w-3.5 h-3.5" />
-                    تفعيل إشعارات الجهاز
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={triggerTestAdhan}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
-                >
-                  <Volume2 className="w-3.5 h-3.5" />
-                  تجربة تنبيه الأذان
-                </button>
-              </div>
-            </div>
-
-            {testToast && (
-              <p className="text-xs text-[#144535] dark:text-[#C9A45C] bg-[#144535]/10 dark:bg-[#2E7D63]/20 rounded-lg px-4 py-2">
-                {testToast}
-              </p>
-            )}
-
-            <div className="flex flex-wrap items-center gap-5 text-xs text-[#1B1E1C] dark:text-[#F2EFE9]">
-              <label className="inline-flex items-center gap-2 font-medium">
-                <input
-                  type="checkbox"
-                  checked={alerts.enabled}
-                  onChange={() => updateAlerts({ ...alerts, enabled: !alerts.enabled })}
-                  className="w-4 h-4 accent-[#144535]"
-                />
-                تفعيل تنبيهات الصلاة
-              </label>
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={alerts.preAlert10m}
-                  onChange={() => updateAlerts({ ...alerts, preAlert10m: !alerts.preAlert10m })}
-                  className="w-4 h-4 accent-[#144535]"
-                />
-                تذكير قبل الأذان بـ 10 دقائق
-              </label>
-              <label className="inline-flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={alerts.chimeEnabled}
-                  onChange={() => updateAlerts({ ...alerts, chimeEnabled: !alerts.chimeEnabled })}
-                  className="w-4 h-4 accent-[#144535]"
-                />
-                تشغيل نغمة تنبيه هادئة
-              </label>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-              {ALERT_KEYS.map((key) => {
-                const active = alerts.prayers[key];
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    onClick={() =>
-                      updateAlerts({
-                        ...alerts,
-                        prayers: { ...alerts.prayers, [key]: !active },
-                      })
-                    }
-                    className={`py-2.5 px-3 rounded-lg border text-xs font-medium transition-colors ${
-                      active && alerts.enabled
-                        ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#2E7D63] dark:border-[#2E7D63]'
-                        : 'border-[#D8D0C1] dark:border-[#2F4038] text-[#5C615B] dark:text-[#A9B1A9]'
-                    }`}
-                  >
-                    {PRAYER_AR_LABELS[key]}
-                    {active && alerts.enabled ? ' · مفعّل' : ''}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
         </section>
 
-        {/* Qibla Compass */}
-        <aside className="lg:col-span-4 border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] p-6 sm:p-8 flex flex-col items-center text-center">
-          <div className="inline-flex items-center gap-1.5 text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-2">
+        {/* Interactive Live Qibla Compass */}
+        <aside className="lg:col-span-4 lg:sticky lg:top-20 border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] p-6 sm:p-8 flex flex-col items-center text-center space-y-4">
+          <div className="inline-flex items-center gap-1.5 text-xs text-[#8A6A2F] dark:text-[#C9A45C]">
             <Compass className="w-4 h-4" />
-            اتجاه القبلة
+            بوصلة القبلة التفاعلية
           </div>
-          <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-1">
-            {customLocationLabel || selectedCity.nameAr}
-          </h2>
-          <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-6 tabular-nums">
-            زاوية الكعبة المشرفة من الشمال الجغرافي: {qiblaBearing}°
-          </p>
+          <div>
+            <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+              {customLocationLabel || selectedCity.nameAr}
+            </h2>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1 tabular-nums">
+              زاوية الكعبة: {qiblaBearing}° · المسافة: {kaabaDistanceKm.toLocaleString('ar-EG')} كم
+            </p>
+          </div>
 
-          <svg viewBox="0 0 240 240" className="w-56 h-56" aria-label={`بوصلة القبلة بزاوية ${qiblaBearing} درجة`}>
-            <circle cx="120" cy="120" r="106" fill="none" stroke="var(--line)" strokeWidth="2" />
-            <circle cx="120" cy="120" r="90" fill="none" stroke="var(--line)" strokeWidth="1" strokeDasharray="4 6" />
-            <text x="120" y="28" textAnchor="middle" fill="var(--ink-muted)" fontSize="12" fontWeight="600">
-              ش (0°)
-            </text>
-            <text x="214" y="124" textAnchor="middle" fill="var(--ink-muted)" fontSize="12" fontWeight="600">
-              ق (90°)
-            </text>
-            <text x="120" y="220" textAnchor="middle" fill="var(--ink-muted)" fontSize="12" fontWeight="600">
-              ج (180°)
-            </text>
-            <text x="26" y="124" textAnchor="middle" fill="var(--ink-muted)" fontSize="12" fontWeight="600">
-              غ (270°)
-            </text>
+          {/* Live Alignment Status */}
+          {isAlignedWithQibla && (
+            <div className="w-full py-2 px-3 rounded-xl bg-[#144535] text-[#F4DDA8] text-xs font-semibold inline-flex items-center justify-center gap-1.5 shadow-sm">
+              <CheckCircle2 className="w-4 h-4" />
+              أنت الآن متجه نحو القبلة ✓
+            </div>
+          )}
 
-            <g transform={`rotate(${qiblaBearing} 120 120)`}>
-              <line x1="120" y1="120" x2="120" y2="40" stroke="var(--accent)" strokeWidth="4" strokeLinecap="round" />
-              <polygon points="120,28 111,48 129,48" fill="var(--gold)" />
-              <circle cx="120" cy="120" r="7" fill="var(--accent)" />
-              <circle cx="120" cy="120" r="3" fill="#FBF9F4" />
-            </g>
-          </svg>
+          {/* Rotating Compass Dial */}
+          <div className="relative">
+            <svg
+              viewBox="0 0 260 260"
+              className="w-60 h-60 transition-transform duration-150"
+              aria-label={`بوصلة القبلة بزاوية ${qiblaBearing} درجة`}
+            >
+              {/* Outer glow ring when aligned */}
+              <circle
+                cx="130"
+                cy="130"
+                r="118"
+                fill="none"
+                stroke={isAlignedWithQibla ? '#C9A45C' : 'var(--line)'}
+                strokeWidth={isAlignedWithQibla ? '4' : '2'}
+              />
+              <circle
+                cx="130"
+                cy="130"
+                r="100"
+                fill="none"
+                stroke="var(--line)"
+                strokeWidth="1"
+                strokeDasharray="4 6"
+              />
 
-          <p className="text-xs leading-relaxed text-[#5C615B] dark:text-[#A9B1A9] mt-5">
-            وجّه أعلى الشاشة نحو الشمال الجغرافي لتشير الإبرة الذهبية مباشرة إلى اتجاه المسجد الحرام بمكة المكرمة.
-          </p>
+              {/* Top fixed phone-direction marker */}
+              <polygon points="130,2 123,14 137,14" fill="var(--accent)" />
+
+              {/* Rotating cardinal dial (rotates opposite to device heading) */}
+              <g
+                transform={`rotate(${-effectiveHeading} 130 130)`}
+                style={{ transition: 'transform 140ms ease-out' }}
+              >
+                <text x="130" y="38" textAnchor="middle" fill="var(--gold)" fontSize="13" fontWeight="700">
+                  ش
+                </text>
+                <text x="224" y="135" textAnchor="middle" fill="var(--ink-muted)" fontSize="12" fontWeight="600">
+                  ق
+                </text>
+                <text x="130" y="232" textAnchor="middle" fill="var(--ink-muted)" fontSize="12" fontWeight="600">
+                  ج
+                </text>
+                <text x="36" y="135" textAnchor="middle" fill="var(--ink-muted)" fontSize="12" fontWeight="600">
+                  غ
+                </text>
+
+                {/* Qibla needle inside the north-referenced dial */}
+                <g transform={`rotate(${qiblaBearing} 130 130)`}>
+                  <line
+                    x1="130"
+                    y1="130"
+                    x2="130"
+                    y2="48"
+                    stroke={isAlignedWithQibla ? '#C9A45C' : 'var(--accent)'}
+                    strokeWidth="4.5"
+                    strokeLinecap="round"
+                  />
+                  <polygon points="130,30 120,52 140,52" fill="#C9A45C" />
+                  {/* Small Kaaba square emblem */}
+                  <rect
+                    x="122"
+                    y="54"
+                    width="16"
+                    height="14"
+                    rx="2"
+                    fill="#141816"
+                    stroke="#C9A45C"
+                    strokeWidth="1.5"
+                  />
+                  <line x1="122" y1="59" x2="138" y2="59" stroke="#C9A45C" strokeWidth="1.5" />
+                </g>
+              </g>
+
+              <circle cx="130" cy="130" r="8" fill="var(--accent)" />
+              <circle cx="130" cy="130" r="3" fill="#FBF9F4" />
+            </svg>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleToggleCompass()}
+            className={`w-full py-2.5 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 transition-colors ${
+              compassActive
+                ? 'bg-[#C9A45C] text-[#101714] hover:bg-[#D5B26E]'
+                : 'bg-[#144535] text-white dark:bg-[#2E7D63] hover:bg-[#0F3629]'
+            }`}
+          >
+            <Compass className="w-4 h-4" />
+            {compassActive ? 'إيقاف البوصلة الحية' : 'تفعيل البوصلة الحية (للهاتف)'}
+          </button>
+
+          {compassStatus && (
+            <p className="text-[11px] leading-relaxed text-[#5C615B] dark:text-[#A9B1A9]">
+              {compassStatus}
+            </p>
+          )}
+
+          {/* Manual Heading Slider for Desktop / Calibration */}
+          {!compassActive && (
+            <div className="w-full pt-3 border-t border-[#E5DFD3] dark:border-[#28362F] space-y-2 text-right">
+              <div className="flex items-center justify-between text-[11px] text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+                <span>توجيه الشمال يدوياً</span>
+                <span>{manualHeading}°</span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={359}
+                value={manualHeading}
+                onChange={(e) => setManualHeading(Number(e.target.value))}
+                aria-label="تدوير البوصلة يدوياً"
+                className="w-full accent-[#144535] cursor-pointer"
+              />
+              <p className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9] leading-relaxed">
+                حرّك المؤشر ليطابق اتجاه وجهتك مقارنةً بالشمال الجغرافي حتى تصبح الإبرة الذهبية (الكعبة) بالأعلى تماماً.
+              </p>
+            </div>
+          )}
         </aside>
       </div>
     </div>

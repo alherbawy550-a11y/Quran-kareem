@@ -193,8 +193,19 @@ const AUDIO_EXT_TO_MIME: Record<string, string> = {
   mp4: 'audio/mp4',
   wav: 'audio/wav',
   ogg: 'audio/ogg',
+  opus: 'audio/ogg',
   webm: 'audio/webm',
   aac: 'audio/aac',
+  flac: 'audio/flac',
+};
+
+const AUDIO_MIME_NORMALIZE: Record<string, string> = {
+  'audio/x-m4a': 'audio/mp4',
+  'audio/m4a': 'audio/mp4',
+  'audio/x-wav': 'audio/wav',
+  'audio/wave': 'audio/wav',
+  'audio/mpeg': 'audio/mp3',
+  'audio/opus': 'audio/ogg',
 };
 
 export async function prepareAudioUpload(
@@ -203,8 +214,9 @@ export async function prepareAudioUpload(
   const lower = file.name.toLowerCase();
   const ext = lower.includes('.') ? lower.split('.').pop() || '' : '';
   const detectedMime = (file.type || '').toLowerCase().split(';')[0];
-  const mimeType = detectedMime.startsWith('audio/')
-    ? detectedMime
+  const normalizedDetected = AUDIO_MIME_NORMALIZE[detectedMime] || detectedMime;
+  const mimeType = normalizedDetected.startsWith('audio/')
+    ? normalizedDetected
     : AUDIO_EXT_TO_MIME[ext] || '';
 
   if (!mimeType) {

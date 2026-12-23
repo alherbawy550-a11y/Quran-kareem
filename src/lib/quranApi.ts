@@ -149,6 +149,95 @@ export async function searchQuranAyahs(keyword: string): Promise<QuranSearchResu
   return matches.slice(0, 40);
 }
 
+function formatHHMM(hoursFloat: number): string {
+  const totalMins = ((Math.round(hoursFloat * 60) % 1440) + 1440) % 1440;
+  const h = Math.floor(totalMins / 60);
+  const m = totalMins % 60;
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+/**
+ * Offline astronomical prayer times calculator (solar declination & equation of time).
+ * Used cleanly as fallback when Aladhan API is temporarily unreachable.
+ */
+export function computeLocalPrayerTimesFallback(
+  lat: number,
+  lng: number,
+  methodId: number = 5,
+  school: 0 | 1 = 0,
+  date: Date = new Date()
+): PrayerTimingsData {
+  const rad = Math.PI / 180;
+  const deg = 180 / Math.PI;
+  const start = new Date(date.getFullYear(), 0, 0);
+  const dayOfYear = Math.floor((date.getTime() - start.getTime()) / 86_400_000);
+  const g = ((2 * Math.PI) / 365) * (dayOfYear - 1);
+  // Equation of time in minutes
+  const eqTime =
+    229.18 *
+    (0.000075 +
+      0.001868 * Math.cos(g) -
+      0.032077 * Math.sin(g) -
+      0.014615 * Math.cos(2 * g) -
+      0.040849 * Math.sin(2 * g));
+  // Solar declination in radians
+  const decl =
+    0.006918 -
+    0.399912 * Math.cos(g) +
+    0.070257 * Math.sin(g) -
+    0.006758 * Math.cos(2 * g) +
+    0.000907 * Math.sin(2 * g) -
+    0.002697 * Math.cos(3 * g) +
+    0.00148 * Math.sin(3 * g);
+
+  const tzHours = -date.getTimezoneOffset() / 60;
+  const noon = 12 + tzHours - lng / 15 - eqTime / 60;
+
+  const hourAngleForAngle = (angleDeg: number): number => {
+    const cosH =
+      (Math.sin(angleDeg * rad) - Math.sin(lat * rad) * Math.sin(decl)) /
+      (Math.cos(lat * rad) * Math.cos(decl));
+    const clamped = Math.max(-0.999, Math.min(0.999, cosH));
+    return (Math.acos(clamped) * deg) / 15;
+  };
+
+  // Standard angles by method (Egyptian=5 default)
+  const fajrAngle = methodId === 4 ? 18.5 : methodId === 3 ? 18 : methodId === 2 ? 15 : 19.5;
+  const ishaAngle = methodId === 3 ? 17 : methodId === 2 ? 15 : 17.5;
+
+  const fajrH = hourAngleForAngle(-fajrAngle);
+  const sunriseH = hourAngleForAngle(-0.833);
+  const asrFactor = school === 1 ? 2 : 1;
+  const asrAngle = Math.atan(1 / (asrFactor + Math.tan(Math.abs(lat * rad - decl)))) * deg;
+  const asrH = hourAngleForAngle(asrAngle);
+  const ishaH = hourAngleForAngle(-ishaAngle);
+
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const yyyy = date.getFullYear();
+
+  return {
+    Fajr: formatHHMM(noon - fajrH),
+    Sunrise: formatHHMM(noon - sunriseH),
+    Dhuhr: formatHHMM(noon + 1 / 60),
+    Asr: formatHHMM(noon + asrH),
+    Maghrib: formatHHMM(noon + sunriseH),
+    Isha: methodId === 4 ? formatHHMM(noon + sunriseH + 1.5) : formatHHMM(noon + ishaH),
+    hijriDate: 'حساب فلكي محلي (دون اتصال)',
+    gregorianDate: `${dd}-${mm}-${yyyy}`,
+  };
+}
+
+async function fetchWithTimeout(url: string, timeoutMs = 8500): Promise<Response> {
+  const controller = new AbortController();
+  const id = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { signal: controller.signal });
+  } finally {
+    window.clearTimeout(id);
+  }
+}
+
 export async function fetchPrayerTimesByCity(
   city: PrayerCity,
   methodOverride: number | 'auto' = 'auto',
@@ -159,12 +248,15 @@ export async function fetchPrayerTimesByCity(
   const dd = String(now.getDate()).padStart(2, '0');
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const yyyy = now.getFullYear();
-  // Use exact coordinates + today's local date so Aladhan returns exact city timezone & date
   const url = `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${city.lat}&longitude=${city.lng}&method=${method}&school=${school}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('تعذّر جلب مواقيت الصلاة حالياً.');
-  const json = await res.json();
-  return parseAladhanResponse(json.data);
+  try {
+    const res = await fetchWithTimeout(url);
+    if (!res.ok) throw new Error('aladhan_failed');
+    const json = await res.json();
+    return parseAladhanResponse(json.data);
+  } catch {
+    return computeLocalPrayerTimesFallback(city.lat, city.lng, method, school, now);
+  }
 }
 
 export async function fetchPrayerTimesByCoords(
@@ -178,10 +270,105 @@ export async function fetchPrayerTimesByCoords(
   const mm = String(now.getMonth() + 1).padStart(2, '0');
   const yyyy = now.getFullYear();
   const url = `https://api.aladhan.com/v1/timings/${dd}-${mm}-${yyyy}?latitude=${lat}&longitude=${lng}&method=${method}&school=${school}`;
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('تعذّر جلب مواقيت الصلاة لموقعك.');
-  const json = await res.json();
-  return parseAladhanResponse(json.data);
+  try {
+    const res = await fetchWithTimeout(url);
+    if (!res.ok) throw new Error('aladhan_failed');
+    const json = await res.json();
+    return parseAladhanResponse(json.data);
+  } catch {
+    return computeLocalPrayerTimesFallback(lat, lng, method, school, now);
+  }
+}
+
+export async function fetchIpLocationFallback(): Promise<{
+  lat: number;
+  lng: number;
+  label: string;
+} | null> {
+  // Primary IP Geo service
+  try {
+    const res = await fetchWithTimeout('https://get.geojs.io/v1/ip/geo.json', 6000);
+    if (res.ok) {
+      const json = (await res.json()) as {
+        latitude?: string;
+        longitude?: string;
+        city?: string;
+        country?: string;
+      };
+      const lat = Number(json.latitude);
+      const lng = Number(json.longitude);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        const nearest = findNearestPrayerCity(lat, lng);
+        const label =
+          nearest.distanceKm <= 80
+            ? `${nearest.city.nameAr} (تقريبي عبر الشبكة)`
+            : [json.city, json.country].filter(Boolean).join('، ') || 'موقعك التقريبي (عبر الشبكة)';
+        return { lat, lng, label };
+      }
+    }
+  } catch {
+    // try backup
+  }
+
+  // Secondary IP Geo service
+  try {
+    const res = await fetchWithTimeout('https://ipwho.is/', 6000);
+    if (res.ok) {
+      const json = (await res.json()) as {
+        success?: boolean;
+        latitude?: number;
+        longitude?: number;
+        city?: string;
+        country?: string;
+      };
+      if (json.success && Number.isFinite(json.latitude) && Number.isFinite(json.longitude)) {
+        const lat = Number(json.latitude);
+        const lng = Number(json.longitude);
+        const nearest = findNearestPrayerCity(lat, lng);
+        const label =
+          nearest.distanceKm <= 80
+            ? `${nearest.city.nameAr} (تقريبي عبر الشبكة)`
+            : [json.city, json.country].filter(Boolean).join('، ') || 'موقعك التقريبي (عبر الشبكة)';
+        return { lat, lng, label };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function calculateDistanceKm(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function calculateDistanceToKaabaKm(lat: number, lng: number): number {
+  return Math.round(calculateDistanceKm(lat, lng, 21.4225, 39.8262));
+}
+
+export function findNearestPrayerCity(
+  lat: number,
+  lng: number
+): { city: PrayerCity; distanceKm: number } {
+  let best = PRAYER_CITIES[0];
+  let bestDist = Infinity;
+  for (const c of PRAYER_CITIES) {
+    const d = calculateDistanceKm(lat, lng, c.lat, c.lng);
+    if (d < bestDist) {
+      bestDist = d;
+      best = c;
+    }
+  }
+  return { city: best, distanceKm: bestDist };
 }
 
 function parseAladhanResponse(data: {

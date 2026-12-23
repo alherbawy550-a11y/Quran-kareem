@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   doc,
@@ -11,12 +11,37 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { CheckCircle2, Copy, Plus, RotateCcw, Search, Volume2, VolumeX } from 'lucide-react';
+import {
+  CheckCircle2,
+  Copy,
+  Flame,
+  Heart,
+  Plus,
+  RotateCcw,
+  Search,
+  Share2,
+  Sparkles,
+  Trash2,
+  Vibrate,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
 import { ADHKAR_ITEMS, TASBEEH_PRESETS } from '../data/content';
 import { NAMES_OF_ALLAH } from '../data/namesOfAllah';
 import { TasbeehStateRecord } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { OperationType, db, handleFirestoreError } from '../lib/firebase';
+import {
+  SalawatReminderSettings,
+  getTodayKey,
+  loadSalawatSettings,
+  saveSalawatSettings,
+} from '../lib/prayerAlerts';
+import { MishkatShareTarget } from '../lib/shareHelper';
+
+interface TasbeehViewProps {
+  onShare?: (target: MishkatShareTarget) => void;
+}
 
 const ADHKAR_CATS = [
   { id: 'morning', label: 'أذكار الصباح' },
@@ -27,6 +52,49 @@ const ADHKAR_CATS = [
 ] as const;
 
 const STORAGE_KEY = 'mishkat_tasbeeh_v1';
+const DAILY_STATS_KEY = 'mishkat_tasbeeh_daily_v2';
+const TARGET_OPTIONS = [33, 99, 100, 1000, 0]; // 0 = مفتوح
+
+interface DailyTasbeehStats {
+  dateKey: string;
+  todayCount: number;
+  dailyGoal: number;
+  streak: number;
+  lastActiveDate: string;
+}
+
+function loadDailyStats(): DailyTasbeehStats {
+  const today = getTodayKey();
+  try {
+    const raw = localStorage.getItem(DAILY_STATS_KEY);
+    if (raw) {
+      const p = JSON.parse(raw) as Partial<DailyTasbeehStats>;
+      if (p.dateKey === today) {
+        return {
+          dateKey: today,
+          todayCount: Math.max(0, Number(p.todayCount || 0)),
+          dailyGoal: Math.max(33, Number(p.dailyGoal || 300)),
+          streak: Math.max(0, Number(p.streak || 0)),
+          lastActiveDate: String(p.lastActiveDate || ''),
+        };
+      }
+      // Compute whether yesterday was active for streak
+      const y = new Date();
+      y.setDate(y.getDate() - 1);
+      const yesterday = `${y.getFullYear()}-${String(y.getMonth() + 1).padStart(2, '0')}-${String(y.getDate()).padStart(2, '0')}`;
+      return {
+        dateKey: today,
+        todayCount: 0,
+        dailyGoal: Math.max(33, Number(p.dailyGoal || 300)),
+        streak: p.lastActiveDate === yesterday ? Math.max(0, Number(p.streak || 0)) : 0,
+        lastActiveDate: String(p.lastActiveDate || ''),
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return { dateKey: today, todayCount: 0, dailyGoal: 300, streak: 0, lastActiveDate: '' };
+}
 
 function buildInitialCounters(): TasbeehStateRecord[] {
   return TASBEEH_PRESETS.map((p) => ({
@@ -41,11 +109,12 @@ function buildInitialCounters(): TasbeehStateRecord[] {
   }));
 }
 
-export const TasbeehView: React.FC = () => {
+export const TasbeehView: React.FC<TasbeehViewProps> = ({ onShare }) => {
   const { user } = useAuth();
   const [viewMode, setViewMode] = useState<'tasbeeh' | 'adhkar' | 'names'>('tasbeeh');
   const [nameQuery, setNameQuery] = useState('');
-  const [adhkarCategory, setAdhkarCategory] = useState<(typeof ADHKAR_CATS)[number]['id']>('morning');
+  const [adhkarCategory, setAdhkarCategory] =
+    useState<(typeof ADHKAR_CATS)[number]['id']>('morning');
   const [adhkarCounts, setAdhkarCounts] = useState<Record<string, number>>(() => {
     const initial: Record<string, number> = {};
     ADHKAR_ITEMS.forEach((item) => {
@@ -68,8 +137,18 @@ export const TasbeehView: React.FC = () => {
     return buildInitialCounters();
   });
 
+  const [dailyStats, setDailyStats] = useState<DailyTasbeehStats>(loadDailyStats);
+  const [salawat, setSalawat] = useState<SalawatReminderSettings>(loadSalawatSettings);
   const [selectedId, setSelectedId] = useState<string>(counters[0]?.id || 'subhanallah');
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mishkat_tasbeeh_sound') !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const [hapticsEnabled, setHapticsEnabled] = useState<boolean>(true);
+  const [autoAdvance, setAutoAdvance] = useState<boolean>(true);
   const [rippling, setRippling] = useState(false);
   const [showCustomForm, setShowCustomForm] = useState(false);
   const [customTitle, setCustomTitle] = useState('');
@@ -81,6 +160,13 @@ export const TasbeehView: React.FC = () => {
   const audioCtxRef = useRef<AudioContext | null>(null);
 
   const selected = counters.find((c) => c.id === selectedId) || counters[0];
+
+  // Keep Salawat shortcut synced
+  useEffect(() => {
+    const onSalawatUpdate = () => setSalawat(loadSalawatSettings());
+    window.addEventListener('mishkat-salawat-updated', onSalawatUpdate);
+    return () => window.removeEventListener('mishkat-salawat-updated', onSalawatUpdate);
+  }, []);
 
   // Load counters from Firestore when signed in
   useEffect(() => {
@@ -133,6 +219,22 @@ export const TasbeehView: React.FC = () => {
     }
   }, [counters]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(DAILY_STATS_KEY, JSON.stringify(dailyStats));
+    } catch {
+      // ignore
+    }
+  }, [dailyStats]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('mishkat_tasbeeh_sound', soundEnabled ? 'on' : 'off');
+    } catch {
+      // ignore
+    }
+  }, [soundEnabled]);
+
   const flushToFirestore = useCallback(
     async (record: TasbeehStateRecord) => {
       if (!user) return;
@@ -146,7 +248,7 @@ export const TasbeehView: React.FC = () => {
           await updateDoc(ref, {
             title: record.title.slice(0, 80),
             arabicText: record.arabicText.slice(0, 400),
-            target: Math.max(1, Math.min(10000, Math.round(record.target))),
+            target: Math.max(0, Math.min(10000, Math.round(record.target))),
             count: Math.max(0, Math.min(100000, Math.round(record.count))),
             totalCount: Math.max(0, Math.min(10000000, Math.round(record.totalCount))),
             updatedAt: serverTimestamp(),
@@ -157,7 +259,7 @@ export const TasbeehView: React.FC = () => {
             title: record.title.slice(0, 80),
             arabicText: record.arabicText.slice(0, 400),
             category: record.category,
-            target: Math.max(1, Math.min(10000, Math.round(record.target))),
+            target: Math.max(0, Math.min(10000, Math.round(record.target))),
             count: Math.max(0, Math.min(100000, Math.round(record.count))),
             totalCount: Math.max(0, Math.min(10000000, Math.round(record.totalCount))),
             createdAt: serverTimestamp(),
@@ -188,49 +290,123 @@ export const TasbeehView: React.FC = () => {
     };
   }, []);
 
-  const playSoftClick = () => {
-    if (!soundEnabled) return;
-    try {
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new window.AudioContext();
+  // Pleasant tactile wood-bead click sound
+  const playBeadClick = useCallback(
+    (isRoundComplete = false) => {
+      if (!soundEnabled) return;
+      try {
+        if (!audioCtxRef.current) {
+          audioCtxRef.current = new window.AudioContext();
+        }
+        const ctx = audioCtxRef.current;
+        if (ctx.state === 'suspended') void ctx.resume();
+
+        if (isRoundComplete) {
+          [523.25, 659.25, 783.99].forEach((freq, i) => {
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, ctx.currentTime + i * 0.09);
+            gain.gain.setValueAtTime(0.001, ctx.currentTime + i * 0.09);
+            gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + i * 0.09 + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + i * 0.09 + 0.35);
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+            osc.start(ctx.currentTime + i * 0.09);
+            osc.stop(ctx.currentTime + i * 0.09 + 0.4);
+          });
+          return;
+        }
+
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(420, ctx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(160, ctx.currentTime + 0.045);
+        gain.gain.setValueAtTime(0.075, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.055);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.06);
+      } catch {
+        // ignore Web Audio blocks
       }
-      const ctx = audioCtxRef.current;
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(520, ctx.currentTime);
-      gain.gain.setValueAtTime(0.05, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.06);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.065);
-    } catch {
-      // ignore Web Audio blocks
-    }
-  };
+    },
+    [soundEnabled]
+  );
 
-  const handleIncrement = () => {
+  const handleIncrement = useCallback(() => {
     if (!selected) return;
-    playSoftClick();
-    setRippling(true);
-    setTimeout(() => setRippling(false), 450);
+    const isTargetHit = selected.target > 0 && selected.count + 1 === selected.target;
+    playBeadClick(isTargetHit);
 
-    setCounters((prev) =>
-      prev.map((c) => {
+    if (hapticsEnabled) {
+      try {
+        navigator.vibrate?.(isTargetHit ? [40, 40, 70] : 16);
+      } catch {
+        // ignore
+      }
+    }
+
+    setRippling(true);
+    window.setTimeout(() => setRippling(false), 380);
+
+    // Update daily stats & streak
+    setDailyStats((prev) => {
+      const today = getTodayKey();
+      const isFirstToday = prev.lastActiveDate !== today;
+      return {
+        ...prev,
+        dateKey: today,
+        todayCount: prev.todayCount + 1,
+        streak: isFirstToday ? prev.streak + 1 : Math.max(1, prev.streak),
+        lastActiveDate: today,
+      };
+    });
+
+    setCounters((prev) => {
+      const next = prev.map((c) => {
         if (c.id !== selected.id) return c;
         const nextCount = c.count + 1;
         const nextTotal = c.totalCount + 1;
-        if (nextCount === c.target) {
-          setRoundNotice(`تقبّل الله! أتممت ${c.target} من «${c.title}»`);
-          setTimeout(() => setRoundNotice(null), 2800);
-        }
         const updated = { ...c, count: nextCount, totalCount: nextTotal };
         scheduleSync(updated);
         return updated;
-      })
-    );
-  };
+      });
+      return next;
+    });
+
+    if (isTargetHit) {
+      const idx = counters.findIndex((c) => c.id === selected.id);
+      const nextItem =
+        autoAdvance && idx >= 0 && idx < counters.length - 1 ? counters[idx + 1] : null;
+      setRoundNotice(
+        nextItem
+          ? `تقبّل الله! أتممت ${selected.target} من «${selected.title}» — الانتقال إلى «${nextItem.title}»`
+          : `تقبّل الله! أتممت ${selected.target} من «${selected.title}»`
+      );
+      window.setTimeout(() => setRoundNotice(null), 3200);
+      if (nextItem) {
+        window.setTimeout(() => setSelectedId(nextItem.id), 650);
+      }
+    }
+  }, [autoAdvance, counters, hapticsEnabled, playBeadClick, scheduleSync, selected]);
+
+  // Keyboard shortcut: Space / Enter increments when in Tasbeeh mode (not typing in input)
+  useEffect(() => {
+    if (viewMode !== 'tasbeeh') return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || tag === 'BUTTON') return;
+      if (e.code === 'Space' || e.code === 'Enter') {
+        e.preventDefault();
+        handleIncrement();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleIncrement, viewMode]);
 
   const handleResetCurrent = () => {
     if (!selected) return;
@@ -238,6 +414,18 @@ export const TasbeehView: React.FC = () => {
       prev.map((c) => {
         if (c.id !== selected.id) return c;
         const updated = { ...c, count: 0 };
+        scheduleSync(updated);
+        return updated;
+      })
+    );
+  };
+
+  const handleChangeTarget = (targetVal: number) => {
+    if (!selected) return;
+    setCounters((prev) =>
+      prev.map((c) => {
+        if (c.id !== selected.id) return c;
+        const updated = { ...c, target: targetVal };
         scheduleSync(updated);
         return updated;
       })
@@ -255,7 +443,7 @@ export const TasbeehView: React.FC = () => {
       title,
       arabicText,
       category: 'custom',
-      target: Math.max(1, Math.min(10000, Math.round(customTarget || 33))),
+      target: Math.max(0, Math.min(10000, Math.round(customTarget || 33))),
       count: 0,
       totalCount: 0,
     };
@@ -268,24 +456,53 @@ export const TasbeehView: React.FC = () => {
     void flushToFirestore(newItem);
   };
 
-  const grandTotal = counters.reduce((acc, c) => acc + c.totalCount, 0);
-  const progressRatio = selected ? Math.min(1, selected.count / Math.max(1, selected.target)) : 0;
+  const handleDeleteCustom = (id: string) => {
+    setCounters((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      if (selectedId === id && next[0]) setSelectedId(next[0].id);
+      return next;
+    });
+  };
+
+  const toggleQuickSalawat = () => {
+    const next = { ...salawat, enabled: !salawat.enabled };
+    setSalawat(next);
+    saveSalawatSettings(next);
+  };
+
+  const grandTotal = useMemo(
+    () => counters.reduce((acc, c) => acc + c.totalCount, 0),
+    [counters]
+  );
+  const completedRounds =
+    selected && selected.target > 0 ? Math.floor(selected.totalCount / selected.target) : 0;
+  const displayCount =
+    selected && selected.target > 0 && selected.count > selected.target
+      ? selected.count % selected.target || selected.target
+      : selected?.count || 0;
+  const progressRatio =
+    selected && selected.target > 0
+      ? Math.min(1, displayCount / Math.max(1, selected.target))
+      : 0.25;
+  const dailyPct = Math.min(100, Math.round((dailyStats.todayCount / Math.max(1, dailyStats.dailyGoal)) * 100));
+
   const radius = 112;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - progressRatio);
 
   return (
-    <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28 space-y-10">
+    <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28 space-y-8">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 border-b border-[#E5DFD3] dark:border-[#28362F] pb-6">
         <div>
           <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
             ألا بذكر الله تطمئن القلوب
           </p>
           <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-            السبحة وحصن المسلم
+            السبحة الذكية وحصن المسلم
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="inline-flex items-center p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722]">
             <button
               type="button"
@@ -321,16 +538,75 @@ export const TasbeehView: React.FC = () => {
               أسماء الله (99)
             </button>
           </div>
-          {viewMode === 'tasbeeh' && (
-            <div className="text-sm text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
-              الإجمالي:{' '}
-              <strong className="text-[#144535] dark:text-[#C9A45C] text-base">
-                {grandTotal.toLocaleString('ar-EG')}
-              </strong>
-            </div>
-          )}
         </div>
       </div>
+
+      {/* Daily Progress & Streak Strip (Tasbeeh mode) */}
+      {viewMode === 'tasbeeh' && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FEFDF9] dark:bg-[#17211C] p-4 space-y-2">
+            <div className="flex items-center justify-between text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+              <span>تسبيحات اليوم</span>
+              <span className="tabular-nums font-semibold text-[#144535] dark:text-[#E4C98B]">
+                {dailyPct}%
+              </span>
+            </div>
+            <p className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+              {dailyStats.todayCount.toLocaleString('ar-EG')}{' '}
+              <span className="text-xs font-normal text-[#5C615B] dark:text-[#A9B1A9]">
+                / {dailyStats.dailyGoal.toLocaleString('ar-EG')}
+              </span>
+            </p>
+            <div className="h-1.5 rounded-full bg-[#EFEAE0] dark:bg-[#23312A] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#144535] dark:bg-[#C9A45C] transition-all duration-300"
+                style={{ width: `${dailyPct}%` }}
+              />
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FEFDF9] dark:bg-[#17211C] p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">أيام المداومة</p>
+              <p className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums mt-1">
+                {dailyStats.streak.toLocaleString('ar-EG')}{' '}
+                <span className="text-xs font-normal text-[#5C615B] dark:text-[#A9B1A9]">يوم</span>
+              </p>
+            </div>
+            <Flame className="w-6 h-6 text-[#C9A45C]" />
+          </div>
+
+          <div className="rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FEFDF9] dark:bg-[#17211C] p-4 flex items-center justify-between">
+            <div>
+              <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">الإجمالي التراكمي</p>
+              <p className="text-2xl font-bold text-[#144535] dark:text-[#E4C98B] tabular-nums mt-1">
+                {grandTotal.toLocaleString('ar-EG')}
+              </p>
+            </div>
+            <Sparkles className="w-6 h-6 text-[#144535] dark:text-[#C9A45C]" />
+          </div>
+
+          <button
+            type="button"
+            onClick={toggleQuickSalawat}
+            className={`rounded-xl border p-4 text-right flex items-center justify-between transition-colors ${
+              salawat.enabled
+                ? 'border-[#144535] bg-[#144535] text-white dark:border-[#C9A45C] dark:bg-[#1F3A2F]'
+                : 'border-[#C9A45C]/60 bg-[#FEFDF9] dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#C9A45C]/10'
+            }`}
+          >
+            <div>
+              <p className={`text-xs ${salawat.enabled ? 'text-white/80' : 'text-[#8A6A2F] dark:text-[#C9A45C]'}`}>
+                تذكير صلِّ على النبي ﷺ
+              </p>
+              <p className="text-sm font-bold mt-1">
+                {salawat.enabled ? `مفعّل كل ${salawat.intervalMinutes} د` : 'اضغط للتفعيل'}
+              </p>
+            </div>
+            <Heart className={`w-6 h-6 ${salawat.enabled ? 'text-[#E4C98B] fill-current' : 'text-[#C9A45C]'}`} />
+          </button>
+        </div>
+      )}
 
       {viewMode === 'names' ? (
         <div className="space-y-6">
@@ -423,17 +699,14 @@ export const TasbeehView: React.FC = () => {
                       type="button"
                       disabled={finished}
                       onClick={() => {
-                        playSoftClick();
+                        playBeadClick(remaining === 1);
+                        if (hapticsEnabled) navigator.vibrate?.(16);
                         setAdhkarCounts((prev) => ({
                           ...prev,
                           [item.id]: Math.max(0, (prev[item.id] ?? item.count) - 1),
                         }));
                       }}
-                      className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-semibold transition-colors tabular-nums ${
-                        finished
-                          ? 'bg-[#144535] text-white dark:bg-[#2E7D63]'
-                          : 'bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white'
-                      }`}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg text-xs font-semibold transition-colors tabular-nums bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white"
                     >
                       {finished ? (
                         <>
@@ -476,188 +749,272 @@ export const TasbeehView: React.FC = () => {
           </div>
         </div>
       ) : (
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Main Counter Stage */}
-        <section className="lg:col-span-7 border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] p-6 sm:p-10 flex flex-col items-center text-center">
-          <p className="font-quran text-2xl sm:text-3xl text-[#1B1E1C] dark:text-[#F2EFE9] leading-[2.2] min-h-[72px] flex items-center justify-center max-w-lg mb-2">
-            {selected?.arabicText}
-          </p>
-          {selected?.virtue && (
-            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] max-w-md mb-8">
-              {selected.virtue}
-            </p>
-          )}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Main Counter Stage */}
+          <section className="lg:col-span-7 border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] p-6 sm:p-10 flex flex-col items-center text-center space-y-5">
+            <div className="space-y-2">
+              <p className="font-quran text-2xl sm:text-3xl text-[#1B1E1C] dark:text-[#F2EFE9] leading-[2.2] min-h-[72px] flex items-center justify-center max-w-lg">
+                {selected?.arabicText}
+              </p>
+              {selected?.virtue && (
+                <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] max-w-md mx-auto">
+                  {selected.virtue}
+                </p>
+              )}
+            </div>
 
-          {/* Circular Tactile Counter */}
-          <div className="relative flex items-center justify-center my-2">
-            {rippling && (
-              <span
-                aria-hidden="true"
-                className="absolute w-60 h-60 rounded-full border-2 border-[#144535]/40 dark:border-[#C9A45C]/45 animate-ripple-ring pointer-events-none"
-              />
-            )}
-            <svg className="w-64 h-64 -rotate-90" viewBox="0 0 256 256" aria-hidden="true">
-              <circle
-                cx="128"
-                cy="128"
-                r={radius}
-                fill="none"
-                stroke="var(--line)"
-                strokeWidth="8"
-              />
-              <circle
-                cx="128"
-                cy="128"
-                r={radius}
-                fill="none"
-                stroke="var(--accent)"
-                strokeWidth="8"
-                strokeLinecap="round"
-                strokeDasharray={circumference}
-                strokeDashoffset={dashOffset}
-                className="transition-[stroke-dashoffset] duration-150"
-              />
-            </svg>
-            <button
-              type="button"
-              onClick={handleIncrement}
-              aria-label={`تسبيح ${selected?.title || ''}`}
-              className="absolute w-48 h-48 rounded-full bg-[#144535] hover:bg-[#0F3629] active:scale-[0.97] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white flex flex-col items-center justify-center transition-transform duration-150 shadow-sm focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#C9A45C]/60"
-            >
-              <span className="text-5xl font-bold tabular-nums leading-none">
-                {selected?.count || 0}
-              </span>
-              <span className="text-xs text-white/80 mt-2 tabular-nums">
-                من {selected?.target || 33}
-              </span>
-              <span className="text-[11px] text-white/65 mt-3">اضغط للذكر</span>
-            </button>
-          </div>
-
-          {roundNotice && (
-            <p className="text-sm font-medium text-[#144535] dark:text-[#C9A45C] mt-4">
-              {roundNotice}
-            </p>
-          )}
-
-          {/* Utility Row */}
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <button
-              type="button"
-              onClick={handleResetCurrent}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-              تصفير الدورة الحالية
-            </button>
-            <button
-              type="button"
-              onClick={() => setSoundEnabled((s) => !s)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
-            >
-              {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
-              {soundEnabled ? 'الصوت مفعّل' : 'بدون صوت'}
-            </button>
-          </div>
-
-          <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-5 tabular-nums">
-            مجموع «{selected?.title}»: {selected?.totalCount || 0} تسبيحة ·{' '}
-            {user ? 'مزامنة سحابية تلقائية' : 'محفوظ محلياً على جهازك'}
-          </p>
-        </section>
-
-        {/* Presets & Custom Dhikr */}
-        <aside className="lg:col-span-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <h2 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-              الأذكار والتسابيح
-            </h2>
-            <button
-              type="button"
-              onClick={() => setShowCustomForm((prev) => !prev)}
-              className="inline-flex items-center gap-1 text-xs font-medium text-[#144535] dark:text-[#C9A45C] hover:underline"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              ذكر مخصص
-            </button>
-          </div>
-
-          {showCustomForm && (
-            <form
-              onSubmit={handleAddCustom}
-              className="border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] p-4 space-y-3"
-            >
-              <input
-                type="text"
-                required
-                maxLength={80}
-                value={customTitle}
-                onChange={(e) => setCustomTitle(e.target.value)}
-                placeholder="عنوان مختصر للذكر"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
-              />
-              <input
-                type="text"
-                required
-                maxLength={400}
-                value={customText}
-                onChange={(e) => setCustomText(e.target.value)}
-                placeholder="نص الذكر الكامل"
-                className="w-full px-3 py-2 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
-              />
-              <div className="flex items-center gap-3">
-                <label className="text-xs text-[#5C615B] dark:text-[#A9B1A9] shrink-0">
-                  الهدف:
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  max={10000}
-                  value={customTarget}
-                  onChange={(e) => setCustomTarget(Number(e.target.value))}
-                  className="w-24 px-3 py-1.5 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums"
-                />
+            {/* Target Chips */}
+            <div className="flex flex-wrap items-center justify-center gap-1.5">
+              <span className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9] ml-1">الهدف:</span>
+              {TARGET_OPTIONS.map((t) => (
                 <button
-                  type="submit"
-                  className="mr-auto px-4 py-1.5 rounded-lg bg-[#144535] text-white text-xs font-medium"
-                >
-                  إضافة
-                </button>
-              </div>
-            </form>
-          )}
-
-          <div className="divide-y divide-[#E5DFD3] dark:divide-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] overflow-hidden">
-            {counters.map((item) => {
-              const active = item.id === selected?.id;
-              return (
-                <button
-                  key={item.id}
+                  key={t}
                   type="button"
-                  onClick={() => setSelectedId(item.id)}
-                  className={`w-full flex items-center justify-between gap-3 px-4 py-3.5 text-right transition-colors ${
-                    active
-                      ? 'bg-[#144535]/10 dark:bg-[#2E7D63]/25'
-                      : 'hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]'
+                  onClick={() => handleChangeTarget(t)}
+                  className={`px-3 py-1 rounded-full text-xs font-medium tabular-nums border transition-colors ${
+                    (selected?.target || 0) === t
+                      ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
+                      : 'border-[#E5DFD3] dark:border-[#28362F] text-[#5C615B] dark:text-[#A9B1A9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]'
                   }`}
                 >
-                  <div className="min-w-0">
-                    <div className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">
-                      {item.title}
-                    </div>
-                    <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
-                      الهدف {item.target} · الإجمالي {item.totalCount}
+                  {t === 0 ? 'مفتوح ∞' : t}
+                </button>
+              ))}
+            </div>
+
+            {/* Circular Tactile Counter */}
+            <div className="relative flex items-center justify-center my-1">
+              {rippling && (
+                <span
+                  aria-hidden="true"
+                  className="absolute w-60 h-60 rounded-full border-2 border-[#C9A45C]/55 animate-ripple-ring pointer-events-none"
+                />
+              )}
+              <svg className="w-64 h-64 -rotate-90" viewBox="0 0 256 256" aria-hidden="true">
+                <circle
+                  cx="128"
+                  cy="128"
+                  r={radius}
+                  fill="none"
+                  stroke="var(--line)"
+                  strokeWidth="9"
+                />
+                <circle
+                  cx="128"
+                  cy="128"
+                  r={radius}
+                  fill="none"
+                  stroke="#C9A45C"
+                  strokeWidth="9"
+                  strokeLinecap="round"
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                  className="transition-[stroke-dashoffset] duration-150"
+                />
+              </svg>
+              <button
+                type="button"
+                onClick={handleIncrement}
+                aria-label={`تسبيح ${selected?.title || ''}`}
+                className="absolute w-48 h-48 rounded-full bg-gradient-to-b from-[#17513E] to-[#0F3629] hover:from-[#1B5C47] hover:to-[#124031] active:scale-[0.95] dark:from-[#2E7D63] dark:to-[#1E5946] text-white flex flex-col items-center justify-center transition-transform duration-100 shadow-[0_14px_34px_-12px_rgba(20,69,53,0.65)] border-2 border-[#C9A45C]/40 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-[#C9A45C]/60 select-none"
+              >
+                <span className="text-5xl font-bold tabular-nums leading-none">
+                  {selected?.count || 0}
+                </span>
+                <span className="text-xs text-[#F4DDA8] mt-2 tabular-nums">
+                  {selected && selected.target > 0 ? `من ${selected.target}` : 'عدّ مفتوح'}
+                </span>
+                <span className="text-[11px] text-white/70 mt-2">
+                  اضغط أو مسافة للعد
+                </span>
+              </button>
+            </div>
+
+            {roundNotice && (
+              <p className="text-sm font-medium text-[#144535] dark:text-[#E4C98B] bg-[#144535]/10 dark:bg-[#C9A45C]/15 px-4 py-2 rounded-xl">
+                {roundNotice}
+              </p>
+            )}
+
+            {/* Utility Row */}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={handleResetCurrent}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                تصفير الدورة
+              </button>
+              <button
+                type="button"
+                onClick={() => setSoundEnabled((s) => !s)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                  soundEnabled
+                    ? 'border-[#144535] bg-[#144535]/10 text-[#144535] dark:border-[#C9A45C] dark:text-[#E4C98B]'
+                    : 'border-[#D8D0C1] dark:border-[#2F4038] text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                {soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+                {soundEnabled ? 'صوت الخرز' : 'صامت'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setHapticsEnabled((h) => !h)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                  hapticsEnabled
+                    ? 'border-[#144535] bg-[#144535]/10 text-[#144535] dark:border-[#C9A45C] dark:text-[#E4C98B]'
+                    : 'border-[#D8D0C1] dark:border-[#2F4038] text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                <Vibrate className="w-3.5 h-3.5" />
+                اهتزاز
+              </button>
+              <button
+                type="button"
+                onClick={() => setAutoAdvance((a) => !a)}
+                className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border text-xs font-medium transition-colors ${
+                  autoAdvance
+                    ? 'border-[#144535] bg-[#144535]/10 text-[#144535] dark:border-[#C9A45C] dark:text-[#E4C98B]'
+                    : 'border-[#D8D0C1] dark:border-[#2F4038] text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                انتقال تلقائي
+              </button>
+              {onShare && selected && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onShare({
+                      kind: 'site',
+                      tab: 'tasbeeh',
+                      title: selected.arabicText,
+                      subtitle: `سبحة مشكاة — ${selected.title}`,
+                      description: selected.virtue || 'ألا بذكر الله تطمئن القلوب.',
+                      badge: 'ذكر وتذكير من منصة مشكاة',
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#C9A45C]/60 text-[#7A5C24] dark:text-[#E4C98B] text-xs font-medium"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  مشاركة الذكر
+                </button>
+              )}
+            </div>
+
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+              مجموع «{selected?.title}»: {selected?.totalCount || 0} · الجولات المكتملة: {completedRounds} ·{' '}
+              {user ? 'مزامنة سحابية تلقائية' : 'محفوظ على جهازك'}
+            </p>
+          </section>
+
+          {/* Presets & Custom Dhikr */}
+          <aside className="lg:col-span-5 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                الأذكار والتسابيح
+              </h2>
+              <button
+                type="button"
+                onClick={() => setShowCustomForm((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-[#144535] dark:text-[#C9A45C] hover:underline"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                ذكر مخصص
+              </button>
+            </div>
+
+            {showCustomForm && (
+              <form
+                onSubmit={handleAddCustom}
+                className="border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] p-4 space-y-3"
+              >
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={customTitle}
+                  onChange={(e) => setCustomTitle(e.target.value)}
+                  placeholder="عنوان مختصر للذكر"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
+                />
+                <input
+                  type="text"
+                  required
+                  maxLength={400}
+                  value={customText}
+                  onChange={(e) => setCustomText(e.target.value)}
+                  placeholder="نص الذكر الكامل"
+                  className="w-full px-3 py-2 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
+                />
+                <div className="flex items-center gap-3">
+                  <label className="text-xs text-[#5C615B] dark:text-[#A9B1A9] shrink-0">
+                    الهدف:
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={10000}
+                    value={customTarget}
+                    onChange={(e) => setCustomTarget(Number(e.target.value))}
+                    className="w-24 px-3 py-1.5 text-sm rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums"
+                  />
+                  <button
+                    type="submit"
+                    className="mr-auto px-4 py-1.5 rounded-lg bg-[#144535] text-white text-xs font-medium"
+                  >
+                    إضافة
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <div className="divide-y divide-[#E5DFD3] dark:divide-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl bg-white dark:bg-[#17211C] overflow-hidden">
+              {counters.map((item) => {
+                const active = item.id === selected?.id;
+                const isCustom = item.id.startsWith('custom_');
+                return (
+                  <div
+                    key={item.id}
+                    className={`flex items-center justify-between gap-2 px-4 py-3.5 transition-colors ${
+                      active
+                        ? 'bg-[#144535]/10 dark:bg-[#2E7D63]/25'
+                        : 'hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setSelectedId(item.id)}
+                      className="flex-1 min-w-0 text-right"
+                    >
+                      <div className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">
+                        {item.title}
+                      </div>
+                      <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+                        {item.target > 0 ? `الهدف ${item.target}` : 'مفتوح'} · الإجمالي {item.totalCount}
+                      </div>
+                    </button>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className="text-sm font-bold text-[#144535] dark:text-[#C9A45C] tabular-nums">
+                        {item.count}
+                      </span>
+                      {isCustom && (
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCustom(item.id)}
+                          aria-label={`حذف ${item.title}`}
+                          className="p-1 text-[#8C908B] hover:text-red-600"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
                     </div>
                   </div>
-                  <span className="text-sm font-bold text-[#144535] dark:text-[#C9A45C] tabular-nums shrink-0">
-                    {item.count}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </aside>
-      </div>
+                );
+              })}
+            </div>
+          </aside>
+        </div>
       )}
     </div>
   );

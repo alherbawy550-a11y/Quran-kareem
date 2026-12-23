@@ -271,7 +271,37 @@ const INTRO_PRESET_GUIDES: Record<string, string> = {
 };
 
 const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/webp']);
-const ALLOWED_AUDIO_MIMES = new Set(['audio/webm', 'audio/mp4', 'audio/mpeg', 'audio/mp3', 'audio/wav', 'audio/ogg']);
+const AUDIO_MIME_ALIASES: Record<string, string> = {
+  'audio/webm': 'audio/webm',
+  'audio/opus': 'audio/ogg',
+  'audio/ogg': 'audio/ogg',
+  'audio/mp4': 'audio/mp4',
+  'audio/m4a': 'audio/mp4',
+  'audio/x-m4a': 'audio/mp4',
+  'audio/aac': 'audio/aac',
+  'audio/mp3': 'audio/mp3',
+  'audio/mpeg': 'audio/mp3',
+  'audio/wav': 'audio/wav',
+  'audio/wave': 'audio/wav',
+  'audio/x-wav': 'audio/wav',
+  'audio/flac': 'audio/flac',
+};
+
+function normalizeAudioMimeType(rawMime: string): string {
+  const clean = rawMime.trim().toLowerCase().split(';')[0];
+  return AUDIO_MIME_ALIASES[clean] || 'audio/webm';
+}
+
+function normalizeArabicTranscript(text: string): string {
+  return text
+    .replace(/\u06C1|\u06BE|\u06C3/g, 'ه') // Urdu Heh -> Arabic Ha
+    .replace(/\u06CC|\u06D2/g, 'ي') // Urdu Yeh -> Arabic Ya
+    .replace(/\u06A9/g, 'ك') // Urdu Kaf -> Arabic Kaf
+    .replace(/\u06AF/g, 'ك')
+    .replace(/\u067E/g, 'ب')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
 type ContentBlock =
   | { type: 'text'; text: string }
@@ -960,7 +990,8 @@ export async function transcribeAudioCore(
   rawBody: Record<string, unknown>
 ): Promise<CoreResult<{ transcript: string }>> {
   const audioAi = getAudioGeminiClient();
-  if (!audioAi) {
+  const textAi = getGeminiClient();
+  if (!audioAi && !textAi) {
     return {
       ok: false,
       status: 503,
@@ -970,8 +1001,8 @@ export async function transcribeAudioCore(
   }
 
   const dataBase64 = typeof rawBody.dataBase64 === 'string' ? rawBody.dataBase64.trim() : '';
-  const rawMime = typeof rawBody.mimeType === 'string' ? rawBody.mimeType.trim().toLowerCase().split(';')[0] : 'audio/webm';
-  const mimeType = ALLOWED_AUDIO_MIMES.has(rawMime) ? rawMime : 'audio/webm';
+  const rawMime = typeof rawBody.mimeType === 'string' ? rawBody.mimeType : 'audio/webm';
+  const mimeType = normalizeAudioMimeType(rawMime);
 
   if (!dataBase64) {
     return { ok: false, status: 400, error: 'لم يصل أي تسجيل صوتي. يرجى إعادة التسجيل.' };
@@ -980,38 +1011,78 @@ export async function transcribeAudioCore(
     return { ok: false, status: 400, error: 'مدة التسجيل الصوتي كبيرة جداً. يرجى الاقتصار على دقيقة ونصف كحد أقصى.' };
   }
 
-  try {
-    const interaction = await audioAi.interactions.create({
-      model: 'gemini-3.5-transcribe',
-      input: [
-        {
-          type: 'audio',
-          data: dataBase64,
-          mime_type: mimeType,
-        },
-        {
-          type: 'text',
-          text: 'فرّغ هذا التسجيل الصوتي باللغة العربية بدقة تامة دون أي مقدمات أو تعليقات أو شرح. أعد النص المنطوق فقط.',
-        },
-      ],
-      store: false,
-    });
+  const arabicPrompt =
+    'فرّغ هذا التسجيل الصوتي باللغة العربية الفصحى أو العامية العربية بالحروف العربية القياسية فقط (يُمنع تماماً استخدام الحروف الأردية أو الفارسية مثل ہ أو ی أو ک). أعد النص المنطوق فقط دون أي مقدمات أو شرح أو علامات تنسيق.';
 
-    const transcript = (interaction.output_text || '').trim();
-    if (!transcript) {
-      return {
-        ok: false,
-        status: 422,
-        error: 'لم يُسمع كلام واضح في التسجيل. حاول التحدث بصوت أوضح وأعد المحاولة.',
-      };
+  let transcript = '';
+  let lastError: unknown = null;
+
+  // Primary: dedicated transcription model on v1beta
+  if (audioAi) {
+    try {
+      const interaction = await audioAi.interactions.create({
+        model: 'gemini-3.5-transcribe',
+        input: [
+          {
+            type: 'audio',
+            data: dataBase64,
+            mime_type: mimeType,
+          },
+          {
+            type: 'text',
+            text: arabicPrompt,
+          },
+        ],
+        store: false,
+      });
+      transcript = normalizeArabicTranscript((interaction.output_text || '').trim());
+    } catch (err) {
+      lastError = err;
+      console.warn('Primary gemini-3.5-transcribe failed, falling back to gemini-helium:', err);
     }
-
-    return { ok: true, status: 200, data: { transcript } };
-  } catch (err) {
-    console.error('Audio transcribe error:', err);
-    const mapped = mapGeminiError(err);
-    return { ok: false, status: mapped.status, error: mapped.message };
   }
+
+  // Fallback: gemini-helium multimodal audio (handles tricky containers & pure Arabic nicely)
+  if (!transcript && textAi) {
+    try {
+      const interaction = await runInteractionWithRetry(textAi, {
+        model: 'gemini-helium',
+        input: [
+          {
+            type: 'audio',
+            data: dataBase64,
+            mime_type: mimeType,
+          },
+          {
+            type: 'text',
+            text: arabicPrompt,
+          },
+        ],
+        store: false,
+        generation_config: { thinking_level: 'minimal' },
+      });
+      transcript = normalizeArabicTranscript(
+        ((interaction as { output_text?: string })?.output_text || '').trim()
+      );
+    } catch (fallbackErr) {
+      lastError = fallbackErr;
+      console.error('Fallback gemini-helium audio transcribe error:', fallbackErr);
+    }
+  }
+
+  if (!transcript) {
+    if (lastError) {
+      const mapped = mapGeminiError(lastError);
+      return { ok: false, status: mapped.status, error: mapped.message };
+    }
+    return {
+      ok: false,
+      status: 422,
+      error: 'لم يُسمع كلام واضح في التسجيل. حاول التحدث بصوت أوضح وأعد المحاولة.',
+    };
+  }
+
+  return { ok: true, status: 200, data: { transcript } };
 }
 
 export async function chatKhutbahCore(

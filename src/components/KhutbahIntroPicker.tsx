@@ -105,7 +105,7 @@ export const KhutbahIntroPicker: React.FC<KhutbahIntroPickerProps> = ({
           const dataBase64 = await blobToBase64(blob);
           const res = await postKhutbahApi<{ transcript?: string }>('/api/khutbah/transcribe', {
             dataBase64,
-            mimeType: blob.type || 'audio/webm',
+            mimeType: (blob.type || 'audio/webm').split(';')[0].trim(),
           });
           if (!res.ok || !res.data?.transcript) {
             setMicError(res.error || 'تعذّر تفريغ الصوت.');
