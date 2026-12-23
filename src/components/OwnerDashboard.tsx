@@ -10,6 +10,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import {
   Activity,
@@ -17,8 +18,10 @@ import {
   Bell,
   BookOpen,
   Check,
+  CheckCircle2,
   Copy,
   ExternalLink,
+  Inbox,
   Megaphone,
   Pin,
   Plus,
@@ -28,6 +31,7 @@ import {
   UserPlus,
   Users,
   Video,
+  XCircle,
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { extractYouTubeId } from '../lib/quranApi';
@@ -38,6 +42,7 @@ import {
   BookResourceItem,
   CommunityPostRecord,
   VideoLessonItem,
+  VideoRequestRecord,
 } from '../types/app';
 import { isOwnerEmail, useAuth } from '../contexts/AuthContext';
 import { BOOK_CATEGORIES, CURATED_BOOKS, CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
@@ -128,6 +133,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
 
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
   const [videos, setVideos] = useState<DynamicVideoRow[]>([]);
+  const [videoRequests, setVideoRequests] = useState<VideoRequestRecord[]>([]);
+  const [requestNotes, setRequestNotes] = useState<Record<string, string>>({});
   const [books, setBooks] = useState<DynamicBookRow[]>([]);
   const [posts, setPosts] = useState<CommunityPostRecord[]>([]);
   const [usersList, setUsersList] = useState<RegisteredUserSummary[]>([]);
@@ -164,9 +171,10 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [annSnap, vidSnap, bookSnap, postSnap, userSnap] = await Promise.all([
+      const [annSnap, vidSnap, reqSnap, bookSnap, postSnap, userSnap] = await Promise.all([
         getDocs(query(collection(db, 'announcements'), limit(60))),
         getDocs(query(collection(db, 'videos'), limit(60))),
+        getDocs(query(collection(db, 'video_requests'), limit(60))),
         getDocs(query(collection(db, 'books'), limit(60))),
         getDocs(query(collection(db, 'posts'), where('visibility', '==', 'public'), limit(60))),
         getDocs(query(collection(db, 'users'), limit(150))),
@@ -211,6 +219,32 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             };
           })
           .sort((a, b) => b.createdAtMs - a.createdAtMs)
+      );
+
+      setVideoRequests(
+        reqSnap.docs
+          .map((s) => {
+            const d = s.data();
+            const ts = d.createdAt as { toMillis?: () => number } | undefined;
+            return {
+              id: s.id,
+              requesterId: String(d.requesterId || ''),
+              requesterName: String(d.requesterName || 'عضو مشكاة'),
+              title: String(d.title || ''),
+              instructor: String(d.instructor || ''),
+              category: (d.category as VideoLessonItem['category']) || 'general',
+              youtubeId: String(d.youtubeId || ''),
+              durationLabel: String(d.durationLabel || 'مقترح من عضو'),
+              notes: String(d.notes || ''),
+              status: (d.status as VideoRequestRecord['status']) || 'pending',
+              adminNote: String(d.adminNote || ''),
+              createdAtMs: ts?.toMillis ? ts.toMillis() : 0,
+            };
+          })
+          .sort((a, b) => {
+            const rank = (s: VideoRequestRecord['status']) => (s === 'pending' ? 0 : s === 'approved' ? 1 : 2);
+            return rank(a.status) - rank(b.status) || b.createdAtMs - a.createdAtMs;
+          })
       );
 
       setBooks(
@@ -522,8 +556,64 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
     }
   };
 
+  const handleApproveVideoRequest = async (req: VideoRequestRecord) => {
+    setSubmitting(true);
+    setErrorMsg(null);
+    const vidId = `vid_${Date.now()}`;
+    const adminNote = (requestNotes[req.id] || 'تمت الإضافة لقسم الفيديوهات').trim().slice(0, 300);
+    try {
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'videos', vidId), {
+        authorId: user.uid,
+        title: req.title.trim().slice(0, 140),
+        instructor: req.instructor.trim().slice(0, 80),
+        category: req.category,
+        youtubeId: req.youtubeId,
+        durationLabel: req.durationLabel.trim().slice(0, 40) || 'مقترح من عضو',
+        description: (req.notes || `أُضيف بناءً على طلب ${req.requesterName}`).trim().slice(0, 600),
+        visibility: 'public',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.update(doc(db, 'video_requests', req.id), {
+        status: 'approved',
+        adminNote,
+        updatedAt: serverTimestamp(),
+      });
+      await batch.commit();
+      window.dispatchEvent(new Event('mishkat-videos-updated'));
+      onPreviewNotice(`تم قبول الطلب ونشر الفيديو: ${req.title}`);
+      await loadDashboardData();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `video_requests/${req.id}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRejectVideoRequest = async (req: VideoRequestRecord) => {
+    setSubmitting(true);
+    setErrorMsg(null);
+    const adminNote = (requestNotes[req.id] || 'لم يتوافق مع معايير المحتوى حالياً').trim().slice(0, 300);
+    try {
+      await updateDoc(doc(db, 'video_requests', req.id), {
+        status: 'rejected',
+        adminNote,
+        updatedAt: serverTimestamp(),
+      });
+      setVideoRequests((prev) =>
+        prev.map((r) => (r.id === req.id ? { ...r, status: 'rejected', adminNote } : r))
+      );
+      onPreviewNotice(`تم رفض طلب الفيديو: ${req.title}`);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `video_requests/${req.id}`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
   const handleDeleteDoc = async (
-    col: 'announcements' | 'videos' | 'books' | 'posts',
+    col: 'announcements' | 'videos' | 'video_requests' | 'books' | 'posts',
     id: string
   ) => {
     try {
@@ -534,6 +624,8 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       } else if (col === 'videos') {
         setVideos((prev) => prev.filter((x) => x.id !== id));
         window.dispatchEvent(new Event('mishkat-videos-updated'));
+      } else if (col === 'video_requests') {
+        setVideoRequests((prev) => prev.filter((x) => x.id !== id));
       } else if (col === 'books') {
         setBooks((prev) => prev.filter((x) => x.id !== id));
         window.dispatchEvent(new Event('mishkat-books-updated'));
@@ -639,13 +731,19 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       {/* Control Panel Tabs */}
       <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
         {[
-          { id: 'overview' as const, label: 'الإحصائيات والنشاط', icon: BarChart3 },
-          { id: 'users' as const, label: 'الأعضاء', icon: Users },
-          { id: 'videos' as const, label: 'الفيديوهات', icon: Video },
-          { id: 'books' as const, label: 'الكتب والمصاحف', icon: BookOpen },
-          { id: 'announcements' as const, label: 'الإشعارات العامة', icon: Megaphone },
-          { id: 'posts' as const, label: 'إدارة الخواطر', icon: Bell },
-          { id: 'domains' as const, label: 'فيرسل والنطاقات', icon: ExternalLink },
+          { id: 'overview' as const, label: 'الإحصائيات والنشاط', icon: BarChart3, badge: 0 },
+          {
+            id: 'video_requests' as const,
+            label: 'طلبات الفيديوهات',
+            icon: Inbox,
+            badge: videoRequests.filter((r) => r.status === 'pending').length,
+          },
+          { id: 'videos' as const, label: 'الفيديوهات', icon: Video, badge: 0 },
+          { id: 'books' as const, label: 'الكتب والمصاحف', icon: BookOpen, badge: 0 },
+          { id: 'announcements' as const, label: 'الإشعارات العامة', icon: Megaphone, badge: 0 },
+          { id: 'posts' as const, label: 'إدارة الخواطر', icon: Bell, badge: 0 },
+          { id: 'users' as const, label: 'الأعضاء', icon: Users, badge: 0 },
+          { id: 'domains' as const, label: 'فيرسل والنطاقات', icon: ExternalLink, badge: 0 },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -659,6 +757,11 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
           >
             <tab.icon className="w-3.5 h-3.5" />
             {tab.label}
+            {tab.badge > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#C9A45C] text-[#101714] text-[10px] font-bold tabular-nums leading-none">
+                {tab.badge}
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -666,6 +769,24 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
       {/* Tab: Overview Analytics & Activity Feed */}
       {subTab === 'overview' && (
         <div className="space-y-6">
+          {videoRequests.some((r) => r.status === 'pending') && (
+            <div className="rounded-xl border border-[#C9A45C]/70 bg-[#C9A45C]/12 dark:bg-[#C9A45C]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-[#7A5C24] dark:text-[#F4DDA8]">
+                <Inbox className="w-4 h-4 shrink-0" />
+                <span>
+                  يوجد {videoRequests.filter((r) => r.status === 'pending').length} طلب فيديو جديد من الأعضاء بانتظار مراجعتك وإضافته.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSubTab('video_requests')}
+                className="px-3.5 py-1.5 rounded-lg bg-[#144535] text-white text-xs font-medium hover:bg-[#0F3629]"
+              >
+                مراجعة الطلبات الآن
+              </button>
+            </div>
+          )}
+
           {/* Quick Actions */}
           <div className="flex flex-wrap items-center gap-3">
             <button
@@ -675,6 +796,14 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
             >
               <Plus className="w-4 h-4" />
               إضافة فيديو جديد
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('video_requests')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#C9A45C] bg-[#C9A45C]/10 text-[#7A5C24] dark:text-[#E4C98B] text-xs font-semibold hover:bg-[#C9A45C]/20"
+            >
+              <Inbox className="w-3.5 h-3.5" />
+              طلبات الفيديوهات ({videoRequests.filter((r) => r.status === 'pending').length})
             </button>
             <button
               type="button"
@@ -949,6 +1078,148 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
               ))
             )}
           </div>
+        </div>
+      )}
+
+      {/* Tab: Member Video Requests */}
+      {subTab === 'video_requests' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                طلبات إضافة الفيديوهات من الأعضاء
+              </h3>
+              <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-0.5">
+                راجع كل طلب واقبله ليُضاف تلقائياً وفوراً إلى صفحة الفيديوهات أمام الجميع.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-[#8A6A2F] dark:text-[#C9A45C] tabular-nums">
+              {videoRequests.filter((r) => r.status === 'pending').length} قيد المراجعة ·{' '}
+              {videoRequests.length} إجمالي
+            </span>
+          </div>
+
+          {videoRequests.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] p-10 text-center text-sm text-[#5C615B] dark:text-[#A9B1A9]">
+              لا توجد طلبات إضافة فيديو حالياً. عندما يرسل أي عضو طلباً من صفحة الفيديوهات سيظهر هنا فوراً.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {videoRequests.map((req) => {
+                const catLabel =
+                  VIDEO_CATEGORIES.find((c) => c.id === req.category)?.label || 'عام';
+                const statusBadge =
+                  req.status === 'pending'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/30 dark:text-amber-300 dark:border-amber-800/40'
+                    : req.status === 'approved'
+                    ? 'bg-[#144535]/10 text-[#144535] border-[#144535]/25 dark:bg-[#2E7D63]/20 dark:text-[#98C9B7]'
+                    : 'bg-red-50 text-red-800 border-red-200 dark:bg-red-950/30 dark:text-red-300';
+                const statusLabel =
+                  req.status === 'pending'
+                    ? 'قيد المراجعة'
+                    : req.status === 'approved'
+                    ? 'تمت الإضافة ✓'
+                    : 'مرفوض';
+                return (
+                  <div
+                    key={req.id}
+                    className="rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#17211C] p-4 space-y-3"
+                  >
+                    <div className="flex flex-col sm:flex-row gap-4">
+                      <img
+                        src={`https://img.youtube.com/vi/${req.youtubeId}/hqdefault.jpg`}
+                        alt={req.title}
+                        className="w-full sm:w-44 aspect-video object-cover rounded-lg bg-[#1C2722] shrink-0"
+                      />
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-sm font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                            {req.title}
+                          </h4>
+                          <span
+                            className={`px-2 py-0.5 rounded-full border text-[10px] font-semibold ${statusBadge}`}
+                          >
+                            {statusLabel}
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+                          {req.instructor} · {catLabel} · {req.durationLabel}
+                        </p>
+                        <p className="text-[11px] text-[#8A6A2F] dark:text-[#C9A45C]">
+                          الطلب من: <strong>{req.requesterName}</strong> · {formatDateAr(req.createdAtMs)}
+                        </p>
+                        {req.notes && (
+                          <p className="text-xs text-[#1B1E1C]/80 dark:text-[#E8E4DC]/80 bg-[#FAF7F0] dark:bg-[#101714] rounded-lg px-3 py-2">
+                            {req.notes}
+                          </p>
+                        )}
+                        <a
+                          href={`https://www.youtube.com/watch?v=${req.youtubeId}`}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#144535] dark:text-[#C9A45C] hover:underline"
+                        >
+                          <ExternalLink className="w-3 h-3" />
+                          معاينة الرابط قبل الموافقة
+                        </a>
+                      </div>
+                    </div>
+
+                    {req.status === 'pending' && (
+                      <div className="pt-3 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                        <input
+                          type="text"
+                          maxLength={300}
+                          value={requestNotes[req.id] || ''}
+                          onChange={(e) =>
+                            setRequestNotes((prev) => ({ ...prev, [req.id]: e.target.value }))
+                          }
+                          placeholder="ملاحظة/رد اختياري يظهر لصاحب الطلب..."
+                          className="flex-1 px-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
+                        />
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => void handleApproveVideoRequest(req)}
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-semibold disabled:opacity-60"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            قبول وإضافة للفيديوهات
+                          </button>
+                          <button
+                            type="button"
+                            disabled={submitting}
+                            onClick={() => void handleRejectVideoRequest(req)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-red-200 dark:border-red-900/50 text-red-700 dark:text-red-300 text-xs font-medium hover:bg-red-50 dark:hover:bg-red-950/30 disabled:opacity-60"
+                          >
+                            <XCircle className="w-3.5 h-3.5" />
+                            رفض
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {req.status !== 'pending' && (
+                      <div className="pt-2 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70 flex items-center justify-between gap-2 text-[11px]">
+                        <span className="text-[#5C615B] dark:text-[#A9B1A9]">
+                          {req.adminNote ? `رد الإدارة: ${req.adminNote}` : 'تمت معالجة الطلب'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteDoc('video_requests', req.id)}
+                          className="inline-flex items-center gap-1 text-red-700 dark:text-red-300 hover:underline"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          حذف السجل
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 

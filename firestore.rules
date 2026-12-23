@@ -225,11 +225,34 @@ service cloud.firestore {
         && data.authorId is string && isValidId(data.authorId)
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
         && data.instructor is string && data.instructor.size() >= 1 && data.instructor.size() <= 80
-        && data.category is string && data.category in ['egypt_recitations', 'tajweed', 'tafsir', 'seerah', 'stories', 'adhkar', 'general']
+        && data.category is string && data.category in ['egypt_recitations', 'sleep', 'tajweed', 'tafsir', 'seerah', 'stories', 'adhkar', 'general']
         && data.youtubeId is string && data.youtubeId.size() == 11 && data.youtubeId.matches('^[a-zA-Z0-9_\\-]+$')
         && data.durationLabel is string && data.durationLabel.size() <= 40
         && data.description is string && data.description.size() <= 600
         && data.visibility is string && data.visibility == 'public'
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVideoRequest(data) {
+      return data.keys().hasAll([
+          'requesterId', 'requesterName', 'title', 'instructor', 'category',
+          'youtubeId', 'durationLabel', 'notes', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'requesterId', 'requesterName', 'title', 'instructor', 'category',
+          'youtubeId', 'durationLabel', 'notes', 'status', 'adminNote', 'createdAt', 'updatedAt'
+        ])
+        && data.requesterId is string && isValidId(data.requesterId)
+        && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.instructor is string && data.instructor.size() >= 1 && data.instructor.size() <= 80
+        && data.category is string && data.category in ['egypt_recitations', 'sleep', 'tajweed', 'tafsir', 'seerah', 'stories', 'adhkar', 'general']
+        && data.youtubeId is string && data.youtubeId.size() == 11 && data.youtubeId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.durationLabel is string && data.durationLabel.size() <= 40
+        && data.notes is string && data.notes.size() <= 600
+        && data.status is string && data.status in ['pending', 'approved', 'rejected']
+        && data.adminNote is string && data.adminNote.size() <= 300
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -491,6 +514,34 @@ service cloud.firestore {
           'title', 'instructor', 'category', 'youtubeId', 'durationLabel', 'description', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(videoId);
+    }
+
+    // User-submitted video addition requests (strict requester/admin isolation, no PII)
+    match /video_requests/{requestId} {
+      allow get: if isValidId(requestId)
+        && (isAdmin() || (isSignedIn() && existing().requesterId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().requesterId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(requestId)
+        && isValidVideoRequest(incoming())
+        && incoming().requesterId == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().adminNote == ''
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(requestId)
+        && isValidVideoRequest(incoming())
+        && incoming().requesterId == existing().requesterId
+        && incoming().requesterName == existing().requesterName
+        && incoming().youtubeId == existing().youtubeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'instructor', 'category', 'durationLabel', 'notes', 'status', 'adminNote', 'updatedAt'
+        ]);
+      allow delete: if isValidId(requestId)
+        && (isAdmin() || (isVerifiedUser() && existing().requesterId == request.auth.uid && existing().status == 'pending'));
     }
 
     // Dynamic books & Mushafs (owner/admin write, public read)

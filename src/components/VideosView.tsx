@@ -5,8 +5,10 @@ import {
   Play,
   Plus,
   Search,
+  Send,
   Share2,
   Video,
+  X,
 } from 'lucide-react';
 import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 import { db } from '../lib/firebase';
@@ -15,6 +17,34 @@ import { MishkatShareTarget } from '../lib/shareHelper';
 import { AdminTab, VideoLessonItem } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { ReligiousVideoPlayer } from './ReligiousVideoPlayer';
+import { VideoRequestModal } from './VideoRequestModal';
+
+function normalizeArabicSearch(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[\u064B-\u065F\u0670]/g, '') // remove tashkeel
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+const QUICK_SEARCH_CHIPS = [
+  'قبل النوم',
+  'سورة البقرة',
+  'سورة الكهف',
+  'سورة الملك',
+  'المنشاوي',
+  'الحصري',
+  'عبد الباسط',
+  'الشعراوي',
+  'العفاسي',
+  'المعيقلي',
+  'تجويد',
+  'أذكار',
+  'قصص الأنبياء',
+];
 
 interface VideosViewProps {
   onOpenAdmin?: (tab: AdminTab) => void;
@@ -31,6 +61,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
   const [selectedCategory, setSelectedCategory] = useState<'all' | VideoLessonItem['category']>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [dynamicVideos, setDynamicVideos] = useState<VideoLessonItem[]>([]);
+  const [requestModalOpen, setRequestModalOpen] = useState(false);
   const [activeVideoId, setActiveVideoId] = useState<string>(
     initialVideoId || CURATED_VIDEOS[0]?.id || ''
   );
@@ -86,16 +117,16 @@ export const VideosView: React.FC<VideosViewProps> = ({
   const allVideos = useMemo(() => [...dynamicVideos, ...CURATED_VIDEOS], [dynamicVideos]);
 
   const filteredVideos = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = normalizeArabicSearch(searchQuery);
     return allVideos.filter((v) => {
       const catMatch = selectedCategory === 'all' || v.category === selectedCategory;
       if (!catMatch) return false;
       if (!q) return true;
-      return (
-        v.title.toLowerCase().includes(q) ||
-        v.instructor.toLowerCase().includes(q) ||
-        v.description.toLowerCase().includes(q)
+      const catLabel = VIDEO_CATEGORIES.find((c) => c.id === v.category)?.label || '';
+      const haystack = normalizeArabicSearch(
+        `${v.title} ${v.instructor} ${v.description} ${v.durationLabel} ${catLabel}`
       );
+      return haystack.includes(q);
     });
   }, [allVideos, selectedCategory, searchQuery]);
 
@@ -127,26 +158,36 @@ export const VideosView: React.FC<VideosViewProps> = ({
         <div className="space-y-1.5">
           <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] inline-flex items-center gap-1.5">
             <Video className="w-3.5 h-3.5" />
-            تلاوات مصرية · تجويد · تفسير · سيرة نبوية · قصص الأنبياء · أذكار
+            تلاوات مصرية وعالمية · قبل النوم · تجويد · تفسير · سيرة · قصص · أذكار
           </p>
           <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-            الفيديوهات والدروس المرئية
+            الفيديوهات والتلاوات المرئية
           </h1>
           <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
-            {allVideos.length} درس مرئي منتقى · أكملت منها {completedCount}
+            {allVideos.length} فيديو وتلاوة منتقاة · أكملت منها {completedCount}
           </p>
         </div>
 
-        {isOwner && onOpenAdmin && (
+        <div className="flex flex-wrap items-center gap-2 self-start shrink-0">
           <button
             type="button"
-            onClick={() => onOpenAdmin('videos')}
-            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-xs font-medium self-start transition-colors shrink-0"
+            onClick={() => setRequestModalOpen(true)}
+            className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg border border-[#C9A45C] bg-[#C9A45C]/12 hover:bg-[#C9A45C]/25 text-[#7A5C24] dark:text-[#E4C98B] text-xs font-semibold transition-colors"
           >
-            <Plus className="w-4 h-4" />
-            إضافة فيديو جديد
+            <Send className="w-3.5 h-3.5" />
+            اطلب إضافة فيديو
           </button>
-        )}
+          {isOwner && onOpenAdmin && (
+            <button
+              type="button"
+              onClick={() => onOpenAdmin('videos')}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-xs font-medium transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              إضافة / إدارة
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Main Custom Religious Video Player Stage */}
@@ -164,34 +205,73 @@ export const VideosView: React.FC<VideosViewProps> = ({
         />
       )}
 
-      {/* Filter Bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
+      {/* Search & Filter Bar */}
+      <div className="space-y-4 rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FEFDF9] dark:bg-[#17211C] p-4 sm:p-5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="relative flex-1 max-w-2xl">
+            <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="ابحث عن سورة، قارئ، شيخ، قبل النوم، تجويد، أذكار..."
+              aria-label="ابحث في الفيديوهات"
+              className="w-full pr-10 pl-9 py-2.5 text-sm rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/40"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="مسح البحث"
+                onClick={() => setSearchQuery('')}
+                className="p-1 rounded-md text-[#5C615B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] absolute left-2 top-1/2 -translate-y-1/2"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <span className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums shrink-0">
+            النتائج: {filteredVideos.length} من {allVideos.length} فيديو
+          </span>
+        </div>
+
+        {/* Quick Search Chips */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9] ml-1">بحث سريع:</span>
+          {QUICK_SEARCH_CHIPS.map((chip) => {
+            const active = normalizeArabicSearch(searchQuery) === normalizeArabicSearch(chip);
+            return (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => setSearchQuery(active ? '' : chip)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium border transition-colors ${
+                  active
+                    ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
+                    : 'border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#101714] text-[#5C615B] dark:text-[#A9B1A9] hover:border-[#144535]/50'
+                }`}
+              >
+                {chip}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Categories */}
+        <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70">
           {VIDEO_CATEGORIES.map((cat) => (
             <button
               key={cat.id}
               type="button"
               onClick={() => setSelectedCategory(cat.id)}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-3.5 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                 selectedCategory === cat.id
-                  ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
-                  : 'text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9]'
+                  ? 'bg-[#144535] dark:bg-[#2E7D63] text-white shadow-sm'
+                  : 'bg-[#F3EFE6] dark:bg-[#1C2722] text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9]'
               }`}
             >
               {cat.label}
             </button>
           ))}
-        </div>
-
-        <div className="relative w-full md:w-72">
-          <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="ابحث بالعنوان أو اسم الشيخ..."
-            className="w-full pr-9 pl-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/40"
-          />
         </div>
       </div>
 
@@ -291,6 +371,8 @@ export const VideosView: React.FC<VideosViewProps> = ({
           })}
         </div>
       )}
+
+      <VideoRequestModal open={requestModalOpen} onClose={() => setRequestModalOpen(false)} />
     </div>
   );
 };

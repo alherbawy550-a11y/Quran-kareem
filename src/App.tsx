@@ -91,7 +91,45 @@ function AppShell() {
   const [adhanPlaying, setAdhanPlaying] = useState<boolean>(isAdhanPlaying);
   const [adhanBlocked, setAdhanBlocked] = useState<boolean>(false);
   const [dhikrSpeaking, setDhikrSpeaking] = useState<boolean>(isDhikrSpeaking);
+  const [notifPerm, setNotifPerm] = useState<NotificationPermission | 'unsupported'>(() => {
+    if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
+    return Notification.permission;
+  });
+  const [notifPromptDismissed, setNotifPromptDismissed] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('mishkat_notif_prompt_dismissed') === '1';
+    } catch {
+      return false;
+    }
+  });
   const salawatIdxRef = useRef<number>(0);
+
+  const handleEnableNotificationsAndAudio = async () => {
+    unlockMishkatAudio();
+    playSalawatChime();
+    if (typeof window === 'undefined' || !('Notification' in window)) {
+      setNotifPerm('unsupported');
+      return;
+    }
+    try {
+      const res = await Notification.requestPermission();
+      setNotifPerm(res);
+      if (res === 'granted') {
+        void sendMishkatNotification(
+          'تم تفعيل إشعارات مشكاة ✓',
+          'ستصلك تنبيهات الأذان والأذكار والصلاة على النبي ﷺ كل 4 دقائق بإذن الله.',
+          'mishkat-welcome',
+          false
+        );
+        triggerReminder(
+          'تم تفعيل الإشعارات والصوت بنجاح — سيُذكّرك الموقع بالصلاة على النبي ﷺ والأذكار كل 4 دقائق.',
+          'salawat'
+        );
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   const triggerReminder = useCallback(
     (message: string, kind: 'general' | 'adhan' | 'salawat' | 'adhkar' = 'general') => {
@@ -405,6 +443,43 @@ function AppShell() {
       />
 
       <GlobalAnnouncementsBanner onNotify={triggerReminder} />
+
+      {notifPerm === 'default' && !notifPromptDismissed && (
+        <div className="bg-[#144535] dark:bg-[#19352B] text-white border-b border-[#C9A45C]/40">
+          <div className="max-w-7xl mx-auto px-5 sm:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-center gap-2 min-w-0">
+              <Bell className="w-4 h-4 text-[#E4C98B] shrink-0" />
+              <span className="leading-snug">
+                فعّل إشعارات الجهاز والصوت لتصلك تنبيهات الأذان والصلاة على النبي ﷺ والأذكار تلقائياً كل 4 دقائق.
+              </span>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => void handleEnableNotificationsAndAudio()}
+                className="px-3.5 py-1.5 rounded-lg bg-[#C9A45C] text-[#101714] font-semibold hover:bg-[#D8B46D] transition-colors"
+              >
+                تفعيل الإشعارات والصوت
+              </button>
+              <button
+                type="button"
+                aria-label="إخفاء الشريط"
+                onClick={() => {
+                  setNotifPromptDismissed(true);
+                  try {
+                    sessionStorage.setItem('mishkat_notif_prompt_dismissed', '1');
+                  } catch {
+                    // ignore
+                  }
+                }}
+                className="p-1 rounded-md text-white/75 hover:bg-white/10"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="flex-1">
         {activeTab === 'home' && (

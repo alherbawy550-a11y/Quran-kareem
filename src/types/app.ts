@@ -179,6 +179,7 @@ export interface VideoLessonItem {
   instructor: string;
   category:
     | 'egypt_recitations'
+    | 'sleep'
     | 'tajweed'
     | 'tafsir'
     | 'seerah'
@@ -189,6 +190,21 @@ export interface VideoLessonItem {
   durationLabel: string;
   description: string;
   isDynamic?: boolean;
+}
+
+export interface VideoRequestRecord {
+  id: string;
+  requesterId: string;
+  requesterName: string;
+  title: string;
+  instructor: string;
+  category: VideoLessonItem['category'];
+  youtubeId: string;
+  durationLabel: string;
+  notes: string;
+  status: 'pending' | 'approved' | 'rejected';
+  adminNote: string;
+  createdAtMs: number;
 }
 
 export interface BookResourceItem {
@@ -354,6 +370,7 @@ export type AdminTab =
   | 'overview'
   | 'announcements'
   | 'videos'
+  | 'video_requests'
   | 'books'
   | 'posts'
   | 'users'

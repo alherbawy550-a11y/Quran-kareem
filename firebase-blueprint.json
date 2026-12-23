@@ -447,7 +447,7 @@
         "authorId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "title": { "type": "string", "minLength": 1, "maxLength": 140 },
         "instructor": { "type": "string", "minLength": 1, "maxLength": 80 },
-        "category": { "type": "string", "enum": ["tajweed", "tafsir", "seerah", "stories", "adhkar", "general"] },
+        "category": { "type": "string", "enum": ["egypt_recitations", "sleep", "tajweed", "tafsir", "seerah", "stories", "adhkar", "general"] },
         "youtubeId": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "durationLabel": { "type": "string", "maxLength": 40 },
         "description": { "type": "string", "maxLength": 600 },
@@ -456,6 +456,26 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["authorId", "title", "instructor", "category", "youtubeId", "durationLabel", "description", "visibility", "createdAt", "updatedAt"]
+    },
+    "VideoRequest": {
+      "title": "VideoRequest",
+      "description": "User-submitted request to add a YouTube video to Mishkat, reviewed and published by admins without exposing requester PII.",
+      "type": "object",
+      "properties": {
+        "requesterId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "requesterName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "instructor": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "category": { "type": "string", "enum": ["egypt_recitations", "sleep", "tajweed", "tafsir", "seerah", "stories", "adhkar", "general"] },
+        "youtubeId": { "type": "string", "minLength": 11, "maxLength": 11, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "durationLabel": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requesterId", "requesterName", "title", "instructor", "category", "youtubeId", "durationLabel", "notes", "status", "adminNote", "createdAt", "updatedAt"]
     },
     "BookResource": {
       "title": "BookResource",
@@ -516,6 +536,10 @@
     "/videos/{videoId}": {
       "schema": { "$ref": "#/entities/VideoLesson" },
       "description": "Public video lessons added and moderated by the platform owner."
+    },
+    "/video_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/VideoRequest" },
+      "description": "Member-submitted YouTube video suggestions reviewed by admins and promoted into /videos."
     },
     "/books/{bookId}": {
       "schema": { "$ref": "#/entities/BookResource" },

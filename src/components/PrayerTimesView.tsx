@@ -60,7 +60,7 @@ import {
 import { PrayerCity, PrayerTimingsData } from '../types/app';
 
 const ALERT_KEYS: AlertPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
-const SALAWAT_INTERVALS: SalawatReminderSettings['intervalMinutes'][] = [1, 3, 5, 10, 15, 30, 60];
+const SALAWAT_INTERVALS: SalawatReminderSettings['intervalMinutes'][] = [1, 3, 4, 5, 10, 15, 30, 60];
 const SALAWAT_MODES: { id: SalawatMode; label: string }[] = [
   { id: 'both', label: 'صلاة على النبي ﷺ + أذكار متنوعة' },
   { id: 'salawat', label: 'صلاة على النبي ﷺ فقط' },

@@ -55,7 +55,7 @@ export interface PrayerAlertSettings {
 
 export interface SalawatReminderSettings {
   enabled: boolean;
-  intervalMinutes: 1 | 3 | 5 | 10 | 15 | 30 | 60;
+  intervalMinutes: 1 | 3 | 4 | 5 | 10 | 15 | 30 | 60;
   mode: SalawatMode;
   voiceEnabled: boolean;
   chimeEnabled: boolean;
@@ -73,7 +73,8 @@ export const PRAYER_ALERT_STORAGE_KEY = 'mishkat_prayer_alerts_v1';
 export const PRAYER_CACHE_STORAGE_KEY = 'mishkat_prayer_cache_v2';
 export const PRAYER_CALC_STORAGE_KEY = 'mishkat_prayer_calc_v1';
 export const SALAWAT_STORAGE_KEY_V1 = 'mishkat_salawat_reminder_v1';
-export const SALAWAT_STORAGE_KEY = 'mishkat_salawat_reminder_v2';
+export const SALAWAT_STORAGE_KEY_V2 = 'mishkat_salawat_reminder_v2';
+export const SALAWAT_STORAGE_KEY = 'mishkat_salawat_reminder_v3';
 export const SALAWAT_LAST_FIRED_KEY = 'mishkat_salawat_last_fired_v1';
 export const FIRED_ALERTS_KEY = 'mishkat_fired_alerts_v1';
 
@@ -181,7 +182,7 @@ export function getTodayKey(): string {
 
 export const DEFAULT_SALAWAT_SETTINGS: SalawatReminderSettings = {
   enabled: true,
-  intervalMinutes: 5,
+  intervalMinutes: 4,
   mode: 'both',
   voiceEnabled: true,
   chimeEnabled: true,
@@ -301,20 +302,20 @@ export function savePrayerAlertSettings(settings: PrayerAlertSettings): void {
   }
 }
 
-const VALID_INTERVALS = [1, 3, 5, 10, 15, 30, 60] as const;
+const VALID_INTERVALS = [1, 3, 4, 5, 10, 15, 30, 60] as const;
 
 export function loadSalawatSettings(): SalawatReminderSettings {
   const today = getTodayKey();
   try {
-    const rawV2 = localStorage.getItem(SALAWAT_STORAGE_KEY);
-    if (rawV2) {
-      const parsed = JSON.parse(rawV2) as Partial<SalawatReminderSettings>;
+    const rawV3 = localStorage.getItem(SALAWAT_STORAGE_KEY);
+    if (rawV3) {
+      const parsed = JSON.parse(rawV3) as Partial<SalawatReminderSettings>;
       const intervalNum = Number(parsed.intervalMinutes);
       const validInterval = VALID_INTERVALS.includes(
         intervalNum as SalawatReminderSettings['intervalMinutes']
       )
         ? (intervalNum as SalawatReminderSettings['intervalMinutes'])
-        : 5;
+        : 4;
       const validMode: SalawatMode =
         parsed.mode === 'salawat' || parsed.mode === 'adhkar' || parsed.mode === 'both'
           ? parsed.mode
@@ -330,12 +331,18 @@ export function loadSalawatSettings(): SalawatReminderSettings {
       };
     }
 
-    // Migrate daily count from v1 while upgrading defaults to enabled = true & mode = 'both'
-    const rawV1 = localStorage.getItem(SALAWAT_STORAGE_KEY_V1);
-    if (rawV1) {
-      const old = JSON.parse(rawV1) as Partial<SalawatReminderSettings>;
+    // Migrate daily count from v2 or v1 while upgrading default interval to 4 minutes
+    const rawOld =
+      localStorage.getItem(SALAWAT_STORAGE_KEY_V2) ||
+      localStorage.getItem(SALAWAT_STORAGE_KEY_V1);
+    if (rawOld) {
+      const old = JSON.parse(rawOld) as Partial<SalawatReminderSettings>;
       return {
         ...DEFAULT_SALAWAT_SETTINGS,
+        mode:
+          old.mode === 'salawat' || old.mode === 'adhkar' || old.mode === 'both'
+            ? old.mode
+            : 'both',
         dailyCount: old.dateKey === today ? Math.max(0, Number(old.dailyCount || 0)) : 0,
         dateKey: today,
       };
