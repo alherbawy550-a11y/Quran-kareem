@@ -36,12 +36,25 @@ import {
 import { PRAYER_CITIES, fetchPrayerTimesByCity } from './lib/quranApi';
 import { PrayerTimingsData } from './types/app';
 import { Footer } from './components/Footer';
+import { ShareModal } from './components/ShareModal';
+import {
+  MishkatShareTarget,
+  parseInitialDeepLink,
+  updateBrowserDeepLink,
+} from './lib/shareHelper';
 
 function AppShell() {
-  const [activeTab, setActiveTab] = useState<ActiveTab>('home');
+  const initialLink = useRef(parseInitialDeepLink()).current;
+  const [activeTab, setActiveTab] = useState<ActiveTab>(initialLink.tab || 'home');
   const [adminTab, setAdminTab] = useState<AdminTab>('overview');
-  const [mushafSurahNumber, setMushafSurahNumber] = useState(1);
-  const [mushafAyahNumber, setMushafAyahNumber] = useState<number | null>(null);
+  const [mushafSurahNumber, setMushafSurahNumber] = useState(initialLink.surahNumber || 1);
+  const [mushafAyahNumber, setMushafAyahNumber] = useState<number | null>(
+    initialLink.ayahNumber ?? null
+  );
+  const [deepLinkVideoId] = useState<string | undefined>(initialLink.videoId);
+  const [deepLinkBookId] = useState<string | undefined>(initialLink.bookId);
+  const [deepLinkFileId] = useState<string | undefined>(initialLink.fileId);
+  const [shareTarget, setShareTarget] = useState<MishkatShareTarget | null>(null);
   const [khutbahDraft, setKhutbahDraft] = useState<{
     topic: string;
     month: SacredMonthId | 'general';
@@ -200,10 +213,29 @@ function AppShell() {
     }
   }, [darkMode]);
 
+  const handleNavigate = (tab: ActiveTab) => {
+    setActiveTab(tab);
+    updateBrowserDeepLink(tab);
+  };
+
+  const handleShareSite = () => {
+    setShareTarget({
+      kind: 'site',
+      tab: activeTab === 'admin' ? 'home' : activeTab,
+      title: 'منصة مشكاة للقرآن الكريم',
+      subtitle: 'مصحف · تلاوات مصرية · كتب للتحميل المباشر · خطب AI',
+      description:
+        'منصة إسلامية هادئة تضم المصحف الشريف، تلاوات كبار مشايخ مصر، مكتبة كتب جاهزة للتحميل المباشر، ودروساً مرئية ومواقيت الصلاة.',
+      badge: 'مشكاة — رفيقك اليومي مع القرآن',
+    });
+  };
+
   const handleOpenSurah = (surahNumber: number, ayahNumber?: number) => {
-    setMushafSurahNumber(Math.max(1, Math.min(114, surahNumber)));
+    const safeSurah = Math.max(1, Math.min(114, surahNumber));
+    setMushafSurahNumber(safeSurah);
     setMushafAyahNumber(ayahNumber ?? null);
     setActiveTab('mushaf');
+    updateBrowserDeepLink('mushaf', { surah: safeSurah, ayah: ayahNumber });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -216,6 +248,7 @@ function AppShell() {
   const handlePrepareKhutbah = (topic: string, month: SacredMonthId) => {
     setKhutbahDraft({ topic, month });
     setActiveTab('khutbah');
+    updateBrowserDeepLink('khutbah');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -223,16 +256,21 @@ function AppShell() {
     <div dir="rtl" className="min-h-screen flex flex-col bg-[#FBF9F4] text-[#1B1E1C] dark:bg-[#101714] dark:text-[#F2EFE9] transition-colors">
       <Header
         activeTab={activeTab}
-        onNavigate={setActiveTab}
+        onNavigate={handleNavigate}
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
+        onShareSite={handleShareSite}
       />
 
       <GlobalAnnouncementsBanner onNotify={triggerReminder} />
 
       <main className="flex-1">
         {activeTab === 'home' && (
-          <HomeView onNavigate={setActiveTab} onOpenSurah={handleOpenSurah} />
+          <HomeView
+            onNavigate={handleNavigate}
+            onOpenSurah={handleOpenSurah}
+            onShare={setShareTarget}
+          />
         )}
         {activeTab === 'mushaf' && (
           <MushafView
@@ -253,8 +291,21 @@ function AppShell() {
           />
         )}
         {activeTab === 'lessons' && <LessonsView />}
-        {activeTab === 'videos' && <VideosView onOpenAdmin={handleOpenAdmin} />}
-        {activeTab === 'library' && <LibraryView onOpenAdmin={handleOpenAdmin} />}
+        {activeTab === 'videos' && (
+          <VideosView
+            onOpenAdmin={handleOpenAdmin}
+            initialVideoId={deepLinkVideoId}
+            onShare={setShareTarget}
+          />
+        )}
+        {activeTab === 'library' && (
+          <LibraryView
+            onOpenAdmin={handleOpenAdmin}
+            initialBookId={deepLinkBookId}
+            initialFileId={deepLinkFileId}
+            onShare={setShareTarget}
+          />
+        )}
         {activeTab === 'wellness' && <WellnessView />}
         {activeTab === 'tasbeeh' && <TasbeehView />}
         {activeTab === 'prayers' && <PrayerTimesView />}
@@ -264,21 +315,23 @@ function AppShell() {
             onOpenSurah={handleOpenSurah}
             onTestReminder={triggerReminder}
             onOpenAdmin={handleOpenAdmin}
-            onNavigate={setActiveTab}
+            onNavigate={handleNavigate}
           />
         )}
         {activeTab === 'admin' && (
           <AdminView
             initialTab={adminTab}
             onPreviewNotice={triggerReminder}
-            onNavigate={setActiveTab}
+            onNavigate={handleNavigate}
           />
         )}
       </main>
 
-      <Footer onNavigate={setActiveTab} />
+      <Footer onNavigate={handleNavigate} />
       <PersistentAudioBar />
       <OfflineIndicator />
+
+      <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
 
       {reminderToast && (
         <div

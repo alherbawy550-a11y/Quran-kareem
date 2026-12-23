@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Menu, Moon, ShieldCheck, Sun, User, X } from 'lucide-react';
+import { Menu, Moon, Share2, ShieldCheck, Sun, User, X } from 'lucide-react';
 import { ActiveTab } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -9,6 +9,7 @@ interface HeaderProps {
   onNavigate: (tab: ActiveTab) => void;
   darkMode: boolean;
   onToggleDarkMode: () => void;
+  onShareSite?: () => void;
 }
 
 const PRIMARY_NAV: { id: ActiveTab; label: string }[] = [
@@ -43,6 +44,7 @@ export const Header: React.FC<HeaderProps> = ({
   onNavigate,
   darkMode,
   onToggleDarkMode,
+  onShareSite,
 }) => {
   const { user, isOwner, signingIn, signInWithGoogle } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -97,6 +99,17 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Zone 3: Theme, Owner Control Panel icon, Account / Sign-in, Mobile toggle */}
         <div className="flex items-center gap-2.5 shrink-0">
+          {onShareSite && (
+            <button
+              type="button"
+              onClick={onShareSite}
+              aria-label="مشاركة موقع مشكاة"
+              title="مشاركة موقع مشكاة"
+              className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#E4C98B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors shrink-0"
+            >
+              <Share2 className="w-4 h-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleDarkMode}
@@ -192,14 +205,29 @@ export const Header: React.FC<HeaderProps> = ({
           })}
 
           <div className="pt-3 mt-2 border-t border-[#E5DFD3] dark:border-[#28362F] flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={onToggleDarkMode}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] bg-[#F3EFE6] dark:bg-[#1C2722]"
-            >
-              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-              {darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] bg-[#F3EFE6] dark:bg-[#1C2722]"
+              >
+                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                {darkMode ? 'نهاري' : 'ليلي'}
+              </button>
+              {onShareSite && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileOpen(false);
+                    onShareSite();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#144535] dark:text-[#E4C98B] bg-[#144535]/10 dark:bg-[#C9A45C]/15"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  مشاركة الموقع
+                </button>
+              )}
+            </div>
             {!user && (
               <button
                 type="button"

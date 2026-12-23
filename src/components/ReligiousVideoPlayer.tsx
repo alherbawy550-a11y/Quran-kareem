@@ -14,6 +14,7 @@ import {
   RotateCcw,
   RotateCw,
   Search,
+  Share2,
   SkipBack,
   SkipForward,
   Trash2,
@@ -24,6 +25,7 @@ import {
 import { VideoLessonItem } from '../types/app';
 import { FEATURED_IMAGE_PATHS } from '../lib/quranApi';
 import { safeJsonParse, sanitizeYoutubeId } from '../lib/security';
+import { MishkatShareTarget } from '../lib/shareHelper';
 
 interface YTPlayerInstance {
   destroy: () => void;
@@ -94,6 +96,7 @@ interface ReligiousVideoPlayerProps {
   onSelectVideo: (id: string) => void;
   onGetCategoryLabel: (cat: VideoLessonItem['category']) => string;
   completedLessons: Record<string, boolean>;
+  onShare?: (target: MishkatShareTarget) => void;
 }
 
 const POS_STORAGE_KEY = 'mishkat_video_pos_v1';
@@ -254,6 +257,7 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   onSelectVideo,
   onGetCategoryLabel,
   completedLessons,
+  onShare,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const playerHostRef = useRef<HTMLDivElement | null>(null);
@@ -1172,6 +1176,27 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
                 <Bookmark className="w-3.5 h-3.5 text-[#8A6A2F] dark:text-[#C9A45C]" />
                 حفظ فائدة
               </button>
+
+              {onShare && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onShare({
+                      kind: 'video',
+                      tab: 'videos',
+                      title: video.title,
+                      subtitle: `${video.instructor} · ${categoryLabel}`,
+                      description: video.description,
+                      badge: 'درس مرئي داخل منصة مشكاة',
+                      params: { video: video.id },
+                    })
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#C9A45C]/60 bg-[#C9A45C]/10 hover:bg-[#C9A45C]/20 text-xs font-medium text-[#7A5C24] dark:text-[#E4C98B] transition-colors"
+                >
+                  <Share2 className="w-3.5 h-3.5" />
+                  مشاركة من مشكاة
+                </button>
+              )}
             </div>
           </div>
 

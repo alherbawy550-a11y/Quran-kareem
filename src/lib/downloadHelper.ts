@@ -20,28 +20,30 @@ function triggerDownload(filename: string, content: string, mimeType: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export function downloadLibraryFile(item: LibraryFileItem) {
-  if (item.format === 'ملف نصي') {
+export function downloadLibraryFile(item: LibraryFileItem, formatOverride?: 'html' | 'txt') {
+  const outputFormat = formatOverride || (item.format === 'ملف نصي' ? 'txt' : 'html');
+  if (outputFormat === 'txt') {
     const lines = [
       item.title,
-      `التصنيف: ${item.category}`,
-      '='.repeat(40),
+      item.author ? `المؤلف / الإعداد: ${item.author}` : '',
+      `التصنيف: ${item.category} · ${item.pagesLabel}`,
+      '='.repeat(44),
       '',
       item.summary,
       '',
       ...item.sections.flatMap((s) => [`• ${s.heading}`, s.body, '']),
-      '— منصة مشكاة للقرآن الكريم',
-    ];
+      '— منصة مشكاة للقرآن الكريم (نسخة جاهزة للقراءة والحفظ)',
+    ].filter(Boolean);
     triggerDownload(`${item.id}.txt`, lines.join('\n'), 'text/plain;charset=utf-8');
     return;
   }
 
   const sectionsHtml = item.sections
     .map(
-      (s) => `
-      <section style="margin-bottom:24px;padding-bottom:18px;border-bottom:1px solid #e5dfd3;">
-        <h2 style="font-size:19px;color:#144535;margin:0 0 8px 0;">${escapeHtml(s.heading)}</h2>
-        <p style="font-size:15px;line-height:2;color:#2b302d;margin:0;white-space:pre-line;">${escapeHtml(s.body)}</p>
+      (s, idx) => `
+      <section style="margin-bottom:26px;padding-bottom:20px;border-bottom:1px solid #e5dfd3;break-inside:avoid;">
+        <h2 style="font-size:19px;color:#144535;margin:0 0 10px 0;">${idx + 1}. ${escapeHtml(s.heading)}</h2>
+        <p style="font-size:15.5px;line-height:2.05;color:#2b302d;margin:0;white-space:pre-line;">${escapeHtml(s.body)}</p>
       </section>`
     )
     .join('');
@@ -50,24 +52,27 @@ export function downloadLibraryFile(item: LibraryFileItem) {
 <html lang="ar" dir="rtl">
 <head>
 <meta charset="utf-8" />
-<title>${escapeHtml(item.title)}</title>
+<title>${escapeHtml(item.title)} — مشكاة</title>
 <style>
-  body { font-family: Tahoma, Arial, sans-serif; background:#fbf9f4; color:#1b1e1c; padding:40px; max-width:780px; margin:0 auto; }
-  .header { border-bottom:2px solid #144535; padding-bottom:18px; margin-bottom:28px; }
-  .kicker { font-size:12px; color:#8a6a2f; margin-bottom:6px; }
-  h1 { font-size:28px; margin:0 0 8px 0; color:#144535; }
-  .summary { font-size:15px; line-height:1.9; color:#5c615b; margin:0; }
-  .footer { margin-top:32px; font-size:12px; color:#6c726c; text-align:center; }
+  body { font-family: "Amiri", "Traditional Arabic", Tahoma, Arial, sans-serif; background:#fbf9f4; color:#1b1e1c; padding:42px; max-width:800px; margin:0 auto; }
+  .header { border-bottom:3px solid #144535; padding-bottom:20px; margin-bottom:28px; }
+  .kicker { font-family: Tahoma, Arial, sans-serif; font-size:12px; color:#8a6a2f; margin-bottom:8px; }
+  h1 { font-size:30px; margin:0 0 8px 0; color:#144535; line-height:1.4; }
+  .author { font-family: Tahoma, Arial, sans-serif; font-size:13px; color:#144535; font-weight:bold; margin:0 0 10px 0; }
+  .summary { font-size:15.5px; line-height:1.95; color:#5c615b; margin:0; }
+  .footer { margin-top:34px; padding-top:14px; border-top:1px solid #e5dfd3; font-family: Tahoma, Arial, sans-serif; font-size:12px; color:#6c726c; text-align:center; }
+  @media print { body { background:#ffffff; padding:18px; } }
 </style>
 </head>
 <body>
   <div class="header">
-    <div class="kicker">مشكاة — ${escapeHtml(item.category)} · ${escapeHtml(item.pagesLabel)}</div>
+    <div class="kicker">مكتبة مشكاة للقرآن الكريم — ${escapeHtml(item.category)} · ${escapeHtml(item.pagesLabel)}</div>
     <h1>${escapeHtml(item.title)}</h1>
+    ${item.author ? `<p class="author">${escapeHtml(item.author)}</p>` : ''}
     <p class="summary">${escapeHtml(item.summary)}</p>
   </div>
   ${sectionsHtml}
-  <div class="footer">تم التصدير من منصة مشكاة للقرآن الكريم — نسخة مهيأة للطباعة والحفظ</div>
+  <div class="footer">تم التحميل مباشرة من منصة مشكاة للقرآن الكريم — يمكنك استخدام الطباعة (Ctrl+P) لحفظ الملف بصيغة PDF.</div>
 </body>
 </html>`;
 

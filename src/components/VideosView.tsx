@@ -5,25 +5,41 @@ import {
   Play,
   Plus,
   Search,
+  Share2,
   Video,
 } from 'lucide-react';
 import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 import { db } from '../lib/firebase';
 import { sanitizeYoutubeId } from '../lib/security';
+import { MishkatShareTarget } from '../lib/shareHelper';
 import { AdminTab, VideoLessonItem } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { ReligiousVideoPlayer } from './ReligiousVideoPlayer';
 
 interface VideosViewProps {
   onOpenAdmin?: (tab: AdminTab) => void;
+  initialVideoId?: string;
+  onShare?: (target: MishkatShareTarget) => void;
 }
 
-export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
+export const VideosView: React.FC<VideosViewProps> = ({
+  onOpenAdmin,
+  initialVideoId,
+  onShare,
+}) => {
   const { isOwner, completedLessons, toggleLessonComplete } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<'all' | VideoLessonItem['category']>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [dynamicVideos, setDynamicVideos] = useState<VideoLessonItem[]>([]);
-  const [activeVideoId, setActiveVideoId] = useState<string>(CURATED_VIDEOS[0]?.id || '');
+  const [activeVideoId, setActiveVideoId] = useState<string>(
+    initialVideoId || CURATED_VIDEOS[0]?.id || ''
+  );
+
+  useEffect(() => {
+    if (initialVideoId) {
+      setActiveVideoId(initialVideoId);
+    }
+  }, [initialVideoId]);
 
   useEffect(() => {
     let mounted = true;
@@ -144,6 +160,7 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
           onSelectVideo={selectVideoAndScroll}
           onGetCategoryLabel={getCategoryLabel}
           completedLessons={completedLessons}
+          onShare={onShare}
         />
       )}
 
@@ -189,11 +206,18 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
             const isSelected = activeVideo?.id === video.id;
             const watched = Boolean(completedLessons[video.id]);
             return (
-              <button
+              <article
                 key={video.id}
-                type="button"
                 onClick={() => selectVideoAndScroll(video.id)}
-                className={`group text-right flex flex-col rounded-xl border overflow-hidden transition-colors ${
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    selectVideoAndScroll(video.id);
+                  }
+                }}
+                className={`group cursor-pointer text-right flex flex-col rounded-xl border overflow-hidden transition-colors ${
                   isSelected
                     ? 'border-[#144535] dark:border-[#C9A45C] bg-[#FEFDF9] dark:bg-[#1B2721]'
                     : 'border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#17211C] hover:border-[#144535]/50 dark:hover:border-[#C9A45C]/50'
@@ -234,11 +258,35 @@ export const VideosView: React.FC<VideosViewProps> = ({ onOpenAdmin }) => {
                   <h3 className="font-serif-ar text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug line-clamp-2">
                     {video.title}
                   </h3>
-                  <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-auto pt-1">
-                    {video.instructor}
-                  </p>
+                  <div className="mt-auto pt-2 flex items-center justify-between gap-2 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70">
+                    <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] truncate">
+                      {video.instructor}
+                    </p>
+                    {onShare && (
+                      <button
+                        type="button"
+                        aria-label={`مشاركة ${video.title} من مشكاة`}
+                        title="مشاركة من داخل مشكاة"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onShare({
+                            kind: 'video',
+                            tab: 'videos',
+                            title: video.title,
+                            subtitle: `${video.instructor} · ${getCategoryLabel(video.category)}`,
+                            description: video.description,
+                            badge: 'درس مرئي داخل منصة مشكاة',
+                            params: { video: video.id },
+                          });
+                        }}
+                        className="p-1.5 rounded-lg text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#E4C98B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors shrink-0"
+                      >
+                        <Share2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
-              </button>
+              </article>
             );
           })}
         </div>

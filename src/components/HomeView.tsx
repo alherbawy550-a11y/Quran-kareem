@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, CalendarDays, Check, Compass, Copy, Download, Headphones, Images, Loader2, MoonStar, Play, RefreshCw, Sparkles, Video, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, Check, Compass, Copy, Download, Headphones, Images, Loader2, MoonStar, Play, RefreshCw, Share2, Sparkles, Video, X } from 'lucide-react';
 import { ActiveTab, PrayerTimingsData } from '../types/app';
 import { FEATURED_IMAGE_PATHS, QURAN_GALLERY_ITEMS, QuranGalleryItem, RECITERS } from '../lib/quranApi';
 import { PRAYER_CACHE_STORAGE_KEY, formatTime12h } from '../lib/prayerAlerts';
 import { downloadVerseCardPng } from '../lib/cardGenerator';
 import { postKhutbahApi } from '../lib/khutbahMedia';
+import { MishkatShareTarget } from '../lib/shareHelper';
 import { useAuth } from '../contexts/AuthContext';
 import { useAudio } from '../contexts/AudioContext';
 import { DAILY_HABITS, DAILY_VERSES, LESSONS, LIBRARY_FILES, PROPHETIC_DRINKS } from '../data/content';
@@ -14,9 +15,10 @@ import { SafeImage } from './SafeImage';
 interface HomeViewProps {
   onNavigate: (tab: ActiveTab) => void;
   onOpenSurah: (surahNumber: number, ayahNumber?: number) => void;
+  onShare?: (target: MishkatShareTarget) => void;
 }
 
-export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) => {
+export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onShare }) => {
   const { user, profile, bookmarks, completedLessons, todayHabits } = useAuth();
   const { playSurah } = useAudio();
   const [verseIdx, setVerseIdx] = useState<number>(() => new Date().getDate() % DAILY_VERSES.length);
@@ -487,6 +489,26 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah }) =
                 )}
                 {tadabburLoading ? 'جاري التدبّر...' : 'تدبّر الآية بالـ AI'}
               </button>
+              {onShare && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onShare({
+                      kind: 'verse',
+                      tab: 'mushaf',
+                      title: currentVerse.text,
+                      subtitle: `سورة ${currentVerse.surahName} · الآية ${currentVerse.ayahNumber}`,
+                      description: currentVerse.reflection,
+                      badge: 'آية وتدبر من منصة مشكاة',
+                      params: { surah: currentVerse.surahNumber, ayah: currentVerse.ayahNumber },
+                    })
+                  }
+                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg border border-[#E4C98B]/50 hover:bg-white/10 text-[#F4DDA8] text-xs font-medium transition-colors whitespace-nowrap"
+                >
+                  <Share2 className="w-4 h-4" />
+                  مشاركة من مشكاة
+                </button>
+              )}
               <div className="flex items-center gap-2">
                 <button
                   type="button"

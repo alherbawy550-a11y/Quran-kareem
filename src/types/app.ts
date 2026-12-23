@@ -67,10 +67,11 @@ export interface LessonItem {
 export interface LibraryFileItem {
   id: string;
   title: string;
-  category: 'تجويد' | 'أذكار' | 'ختمات' | 'تفسير' | 'صحة';
+  category: 'تجويد' | 'أذكار' | 'ختمات' | 'تفسير' | 'صحة' | 'حديث' | 'سيرة' | 'رقائق' | 'مواسم';
   format: 'HTML للطباعة' | 'ملف نصي';
   pagesLabel: string;
   summary: string;
+  author?: string;
   sections: { heading: string; body: string }[];
 }
 
@@ -198,6 +199,7 @@ export interface BookResourceItem {
   pagesLabel: string;
   summary: string;
   externalUrl: string;
+  directFileId?: string;
   isDynamic?: boolean;
 }
 
