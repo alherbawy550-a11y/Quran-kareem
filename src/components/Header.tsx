@@ -1,5 +1,27 @@
 import React, { useState } from 'react';
-import { Menu, Moon, Share2, ShieldCheck, Sun, User, X } from 'lucide-react';
+import {
+  BookOpen,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Compass,
+  GraduationCap,
+  Headphones,
+  HeartPulse,
+  Home,
+  Library,
+  Menu,
+  MessageSquareQuote,
+  Moon,
+  ScrollText,
+  Share2,
+  ShieldCheck,
+  Sparkles,
+  Sun,
+  User,
+  Video,
+  X,
+} from 'lucide-react';
 import { ActiveTab } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -10,33 +32,30 @@ interface HeaderProps {
   darkMode: boolean;
   onToggleDarkMode: () => void;
   onShareSite?: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
-const PRIMARY_NAV: { id: ActiveTab; label: string }[] = [
-  { id: 'mushaf', label: 'المصحف' },
-  { id: 'recitations', label: 'التلاوات' },
-  { id: 'seasons', label: 'المواسم' },
-  { id: 'khutbah', label: 'الخطب AI' },
-  { id: 'lessons', label: 'الدروس' },
-  { id: 'videos', label: 'الفيديوهات' },
-  { id: 'library', label: 'المكتبة' },
-  { id: 'tasbeeh', label: 'السبحة' },
-];
+interface NavItem {
+  id: ActiveTab;
+  label: string;
+  shortLabel: string;
+  icon: React.FC<{ className?: string }>;
+}
 
-const ALL_MOBILE_NAV: { id: ActiveTab; label: string }[] = [
-  { id: 'home', label: 'الرئيسية' },
-  { id: 'mushaf', label: 'المصحف الشريف' },
-  { id: 'recitations', label: 'التلاوات الصوتية' },
-  { id: 'seasons', label: 'فضائل رجب وشعبان ورمضان' },
-  { id: 'khutbah', label: 'مُعدّ الخطب الذكي (AI)' },
-  { id: 'lessons', label: 'الدروس والشروحات' },
-  { id: 'videos', label: 'الفيديوهات والمرئيات' },
-  { id: 'library', label: 'المكتبة والكتب والمصاحف' },
-  { id: 'wellness', label: 'الصحة والمشروبات النبوية' },
-  { id: 'tasbeeh', label: 'السبحة وحصن المسلم' },
-  { id: 'prayers', label: 'مواقيت الصلاة والقبلة' },
-  { id: 'community', label: 'الخواطر والمجتمع' },
-  { id: 'account', label: 'حسابي والختمة' },
+const SIDE_NAV_ITEMS: NavItem[] = [
+  { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: Home },
+  { id: 'mushaf', label: 'المصحف الشريف', shortLabel: 'المصحف', icon: BookOpen },
+  { id: 'recitations', label: 'التلاوات الصوتية', shortLabel: 'التلاوات', icon: Headphones },
+  { id: 'seasons', label: 'فضائل رجب وشعبان ورمضان', shortLabel: 'المواسم', icon: CalendarDays },
+  { id: 'khutbah', label: 'مُعدّ الخطب الذكي (AI)', shortLabel: 'الخطب AI', icon: ScrollText },
+  { id: 'lessons', label: 'الدروس والشروحات', shortLabel: 'الدروس', icon: GraduationCap },
+  { id: 'videos', label: 'الفيديوهات والمرئيات', shortLabel: 'الفيديوهات', icon: Video },
+  { id: 'library', label: 'المكتبة والكتب والمصاحف', shortLabel: 'المكتبة', icon: Library },
+  { id: 'wellness', label: 'زاد الصحة والمشروبات', shortLabel: 'الصحة', icon: HeartPulse },
+  { id: 'tasbeeh', label: 'السبحة وحصن المسلم', shortLabel: 'السبحة', icon: Sparkles },
+  { id: 'prayers', label: 'مواقيت الصلاة والقبلة', shortLabel: 'الصلاة', icon: Compass },
+  { id: 'community', label: 'الخواطر والمجتمع', shortLabel: 'الخواطر', icon: MessageSquareQuote },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -45,6 +64,8 @@ export const Header: React.FC<HeaderProps> = ({
   darkMode,
   onToggleDarkMode,
   onShareSite,
+  collapsed = false,
+  onToggleCollapse,
 }) => {
   const { user, isOwner, signingIn, signInWithGoogle } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -56,196 +77,339 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4]/95 dark:bg-[#101714]/95 backdrop-blur-sm">
-      <div className="max-w-7xl mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
-        {/* Zone 1: Single wordmark */}
-        <button
-          type="button"
-          onClick={() => handleNav('home')}
-          className="font-serif-ar text-2xl font-bold text-[#144535] dark:text-[#F2EFE9] tracking-tight whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#144535] rounded"
+    <>
+      {/* Desktop Fixed Right Side Navigation Rail (RTL primary edge) */}
+      <aside
+        aria-label="التنقل الجانبي"
+        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:right-0 lg:z-40 border-l border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4]/95 dark:bg-[#0E1512]/95 backdrop-blur-md transition-[width] duration-200 ${
+          collapsed ? 'lg:w-[76px]' : 'lg:w-64'
+        }`}
+      >
+        {/* Top Wordmark + Collapse Button */}
+        <div
+          className={`h-16 shrink-0 border-b border-[#E5DFD3] dark:border-[#28362F] flex items-center ${
+            collapsed ? 'justify-center px-2' : 'justify-between px-4'
+          }`}
         >
-          مشكاة
-        </button>
+          {!collapsed && (
+            <button
+              type="button"
+              onClick={() => handleNav('home')}
+              className="flex items-center gap-2.5 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#144535] rounded-lg"
+            >
+              <span className="font-serif-ar text-2xl font-bold text-[#144535] dark:text-[#F2EFE9] leading-none">
+                مشكاة
+              </span>
+            </button>
+          )}
+          {onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              aria-label={collapsed ? 'توسيع القائمة الجانبية' : 'طي القائمة الجانبية'}
+              title={collapsed ? 'توسيع القائمة' : 'طي القائمة'}
+              className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-[#E5DFD3] dark:border-[#28362F] text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#E4C98B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors shrink-0"
+            >
+              {collapsed ? (
+                <ChevronLeft className="w-4 h-4" />
+              ) : (
+                <ChevronRight className="w-4 h-4" />
+              )}
+            </button>
+          )}
+        </div>
 
-        {/* Zone 2: Concise single-line links */}
+        {/* Navigation Links */}
         <nav
-          aria-label="التنقل الرئيسي"
-          className="hidden md:flex items-center gap-3.5 lg:gap-5 text-[13px] lg:text-sm font-medium text-[#5C615B] dark:text-[#A9B1A9]"
+          aria-label="أقسام المنصة"
+          className="flex-1 overflow-y-auto px-2.5 py-3 space-y-1"
         >
-          {PRIMARY_NAV.map((item) => {
+          {isOwner && (
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              title="لوحة التحكم والإحصائيات"
+              aria-label="لوحة التحكم"
+              className={`w-full mb-2 flex items-center gap-2.5 rounded-xl border text-xs font-semibold transition-colors ${
+                collapsed ? 'justify-center px-2 py-2.5' : 'px-3 py-2.5 text-right'
+              } ${
+                activeTab === 'admin'
+                  ? 'bg-[#8A6A2F] border-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
+                  : 'border-[#C9A45C]/60 bg-[#C9A45C]/12 text-[#7A5C24] dark:text-[#E0BE78] hover:bg-[#C9A45C]/22'
+              }`}
+            >
+              <ShieldCheck className="w-4 h-4 shrink-0" />
+              {!collapsed && <span className="truncate">لوحة التحكم</span>}
+            </button>
+          )}
+
+          {SIDE_NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
             const isActive = activeTab === item.id;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => handleNav(item.id)}
-                className={`relative py-1 whitespace-nowrap shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#144535] rounded ${
+                title={item.label}
+                aria-label={item.label}
+                aria-current={isActive ? 'page' : undefined}
+                className={`group relative w-full flex items-center gap-2.5 rounded-xl text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#144535] ${
+                  collapsed ? 'justify-center px-2 py-2.5' : 'px-3 py-2.5 text-right'
+                } ${
                   isActive
-                    ? 'text-[#144535] dark:text-[#F2EFE9] font-semibold'
-                    : 'hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9]'
+                    ? 'bg-[#144535]/10 text-[#144535] dark:bg-[#C9A45C]/14 dark:text-[#F2EFE9] font-semibold'
+                    : 'text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9] hover:bg-[#F3EFE6]/90 dark:hover:bg-[#1C2722]'
                 }`}
               >
-                {item.label}
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute inset-x-0 -bottom-[21px] h-[2px] bg-[#144535] dark:bg-[#C9A45C]"
+                    className="absolute right-0 top-2 bottom-2 w-[3px] rounded-l-full bg-[#144535] dark:bg-[#C9A45C]"
                   />
                 )}
+                <Icon
+                  className={`w-[18px] h-[18px] shrink-0 transition-colors ${
+                    isActive
+                      ? 'text-[#144535] dark:text-[#C9A45C]'
+                      : 'text-[#6A7169] dark:text-[#8E9A90] group-hover:text-[#144535] dark:group-hover:text-[#C9A45C]'
+                  }`}
+                />
+                {!collapsed && <span className="truncate">{item.shortLabel}</span>}
               </button>
             );
           })}
         </nav>
 
-        {/* Zone 3: Theme, Owner Control Panel icon, Account / Sign-in, Mobile toggle */}
-        <div className="flex items-center gap-2.5 shrink-0">
-          {onShareSite && (
+        {/* Bottom Utility Zone */}
+        <div className="shrink-0 border-t border-[#E5DFD3] dark:border-[#28362F] p-2.5 pb-4 space-y-2">
+          <div className={`flex items-center gap-1.5 ${collapsed ? 'flex-col' : 'flex-row'}`}>
             <button
               type="button"
-              onClick={onShareSite}
-              aria-label="مشاركة موقع مشكاة"
-              title="مشاركة موقع مشكاة"
-              className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#E4C98B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors shrink-0"
-            >
-              <Share2 className="w-4 h-4" />
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={onToggleDarkMode}
-            aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
-            title={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
-            className="hidden md:inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors shrink-0"
-          >
-            {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-          </button>
-
-          {isOwner && (
-            <button
-              type="button"
-              onClick={() => handleNav('admin')}
-              aria-label="لوحة التحكم"
-              title="لوحة التحكم"
-              className={`inline-flex items-center justify-center gap-1.5 h-9 px-2.5 xl:px-3 rounded-lg border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
-                activeTab === 'admin'
-                  ? 'bg-[#8A6A2F] border-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
-                  : 'border-[#C9A45C] bg-[#C9A45C]/12 text-[#7A5C24] dark:text-[#E0BE78] hover:bg-[#C9A45C]/25'
+              onClick={onToggleDarkMode}
+              aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+              title={darkMode ? 'الوضع النهاري' : 'الوضع الليلي'}
+              className={`inline-flex items-center justify-center gap-2 h-9 rounded-lg text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors ${
+                collapsed ? 'w-9' : 'flex-1 px-2.5'
               }`}
             >
-              <ShieldCheck className="w-4 h-4 shrink-0" />
-              <span className="hidden xl:inline">لوحة التحكم</span>
+              {darkMode ? <Sun className="w-4 h-4 shrink-0" /> : <Moon className="w-4 h-4 shrink-0" />}
+              {!collapsed && <span>{darkMode ? 'نهاري' : 'ليلي'}</span>}
             </button>
-          )}
+            {onShareSite && (
+              <button
+                type="button"
+                onClick={onShareSite}
+                aria-label="مشاركة موقع مشكاة"
+                title="مشاركة موقع مشكاة"
+                className={`inline-flex items-center justify-center gap-1.5 h-9 rounded-lg text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#E4C98B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors ${
+                  collapsed ? 'w-9' : 'flex-1 px-2.5'
+                }`}
+              >
+                <Share2 className="w-4 h-4 shrink-0" />
+                {!collapsed && <span>مشاركة</span>}
+              </button>
+            )}
+          </div>
+
+          {!collapsed && <PWAInstallButton variant="subtle" className="w-full justify-center" />}
 
           {user ? (
             <button
               type="button"
               onClick={() => handleNav('account')}
-              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0"
+              title="حسابي والختمة"
+              aria-label="حسابي"
+              className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold transition-colors ${
+                activeTab === 'account'
+                  ? 'bg-[#0F3629] dark:bg-[#389375] text-white'
+                  : 'bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white'
+              } ${collapsed ? 'px-2' : 'px-3'}`}
             >
-              <User className="w-3.5 h-3.5" />
-              حسابي
+              <User className="w-4 h-4 shrink-0" />
+              {!collapsed && <span>حسابي</span>}
             </button>
           ) : (
             <button
               type="button"
               onClick={() => void signInWithGoogle()}
               disabled={signingIn}
-              className="hidden sm:inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-xs font-medium transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
-            >
-              {signingIn ? 'جاري الدخول...' : 'تسجيل الدخول'}
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setMobileOpen((prev) => !prev)}
-            aria-label={mobileOpen ? 'إغلاق القائمة' : 'فتح القائمة'}
-            className="md:hidden inline-flex items-center justify-center w-10 h-10 rounded-lg text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors"
-          >
-            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile Menu Drawer */}
-      {mobileOpen && (
-        <div className="md:hidden border-t border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4] dark:bg-[#101714] px-5 py-4 space-y-1">
-          {isOwner && (
-            <button
-              type="button"
-              onClick={() => handleNav('admin')}
-              className={`w-full mb-2 text-right px-3 py-2.5 rounded-lg text-sm font-semibold inline-flex items-center gap-2 border transition-colors ${
-                activeTab === 'admin'
-                  ? 'bg-[#8A6A2F] border-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
-                  : 'border-[#C9A45C]/60 text-[#7A5C24] dark:text-[#E0BE78] bg-[#C9A45C]/12'
+              title="تسجيل الدخول بحساب Google"
+              aria-label="تسجيل الدخول"
+              className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-xs font-semibold transition-colors disabled:opacity-60 ${
+                collapsed ? 'px-2' : 'px-3'
               }`}
             >
-              <ShieldCheck className="w-4 h-4" />
-              لوحة التحكم والإحصائيات
+              <User className="w-4 h-4 shrink-0" />
+              {!collapsed && <span>{signingIn ? 'جاري الدخول...' : 'تسجيل الدخول'}</span>}
             </button>
           )}
+        </div>
+      </aside>
 
-          {ALL_MOBILE_NAV.map((item) => {
-            const isActive = activeTab === item.id;
-            return (
+      {/* Mobile / Tablet Compact Top Bar */}
+      <header className="lg:hidden sticky top-0 z-40 border-b border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4]/95 dark:bg-[#101714]/95 backdrop-blur-sm">
+        <div className="px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              aria-label="فتح القائمة الجانبية"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleNav('home')}
+              className="font-serif-ar text-2xl font-bold text-[#144535] dark:text-[#F2EFE9] tracking-tight leading-none"
+            >
+              مشكاة
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={onToggleDarkMode}
+              aria-label={darkMode ? 'تفعيل الوضع النهاري' : 'تفعيل الوضع الليلي'}
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#5C615B] dark:text-[#A9B1A9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors"
+            >
+              {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+            </button>
+            {user ? (
               <button
-                key={item.id}
                 type="button"
-                onClick={() => handleNav(item.id)}
-                className={`w-full text-right px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  isActive
+                onClick={() => handleNav('account')}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium transition-colors"
+              >
+                <User className="w-3.5 h-3.5" />
+                حسابي
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => void signInWithGoogle()}
+                disabled={signingIn}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium transition-colors disabled:opacity-60"
+              >
+                {signingIn ? 'جاري...' : 'دخول'}
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* Mobile / Tablet Slide-Over Side Drawer (from Right) */}
+      {mobileOpen && (
+        <div
+          className="lg:hidden fixed inset-0 z-50 flex justify-start"
+          role="dialog"
+          aria-modal="true"
+          aria-label="القائمة الجانبية"
+        >
+          <div
+            className="fixed inset-0 bg-black/45 backdrop-blur-[2px]"
+            onClick={() => setMobileOpen(false)}
+          />
+          <div className="relative z-10 w-[min(82vw,300px)] h-full flex flex-col bg-[#FBF9F4] dark:bg-[#0E1512] border-l border-[#E5DFD3] dark:border-[#28362F] shadow-2xl">
+            <div className="h-14 shrink-0 px-4 border-b border-[#E5DFD3] dark:border-[#28362F] flex items-center justify-between">
+              <button
+                type="button"
+                onClick={() => handleNav('home')}
+                className="font-serif-ar text-2xl font-bold text-[#144535] dark:text-[#F2EFE9]"
+              >
+                مشكاة
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                aria-label="إغلاق القائمة"
+                className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#5C615B] dark:text-[#A9B1A9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <nav className="flex-1 overflow-y-auto px-3 py-3 space-y-1">
+              {isOwner && (
+                <button
+                  type="button"
+                  onClick={() => handleNav('admin')}
+                  className={`w-full mb-2 text-right px-3 py-2.5 rounded-xl text-sm font-semibold inline-flex items-center gap-2.5 border transition-colors ${
+                    activeTab === 'admin'
+                      ? 'bg-[#8A6A2F] border-[#8A6A2F] text-white dark:bg-[#C9A45C] dark:border-[#C9A45C] dark:text-[#101714]'
+                      : 'border-[#C9A45C]/60 text-[#7A5C24] dark:text-[#E0BE78] bg-[#C9A45C]/12'
+                  }`}
+                >
+                  <ShieldCheck className="w-4 h-4 shrink-0" />
+                  لوحة التحكم والإحصائيات
+                </button>
+              )}
+
+              {SIDE_NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleNav(item.id)}
+                    className={`w-full flex items-center gap-2.5 text-right px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                      isActive
+                        ? 'bg-[#144535] text-white dark:bg-[#2E7D63]'
+                        : 'text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]'
+                    }`}
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+
+              <button
+                type="button"
+                onClick={() => handleNav('account')}
+                className={`w-full flex items-center gap-2.5 text-right px-3 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                  activeTab === 'account'
                     ? 'bg-[#144535] text-white dark:bg-[#2E7D63]'
                     : 'text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]'
                 }`}
               >
-                {item.label}
+                <User className="w-4 h-4 shrink-0" />
+                <span>حسابي والختمة</span>
               </button>
-            );
-          })}
+            </nav>
 
-          <div className="pt-3 mt-2 border-t border-[#E5DFD3] dark:border-[#28362F] flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onToggleDarkMode}
-                className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] bg-[#F3EFE6] dark:bg-[#1C2722]"
-              >
-                {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
-                {darkMode ? 'نهاري' : 'ليلي'}
-              </button>
-              {onShareSite && (
+            <div className="shrink-0 p-3 border-t border-[#E5DFD3] dark:border-[#28362F] space-y-2">
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    onShareSite();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#144535] dark:text-[#E4C98B] bg-[#144535]/10 dark:bg-[#C9A45C]/15"
+                  onClick={onToggleDarkMode}
+                  className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] bg-[#F3EFE6] dark:bg-[#1C2722]"
                 >
-                  <Share2 className="w-3.5 h-3.5" />
-                  مشاركة الموقع
+                  {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
+                  {darkMode ? 'نهاري' : 'ليلي'}
                 </button>
-              )}
+                {onShareSite && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileOpen(false);
+                      onShareSite();
+                    }}
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-[#144535] dark:text-[#E4C98B] bg-[#144535]/10 dark:bg-[#C9A45C]/15"
+                  >
+                    <Share2 className="w-3.5 h-3.5" />
+                    مشاركة الموقع
+                  </button>
+                )}
+              </div>
+              <PWAInstallButton variant="subtle" className="w-full justify-center" />
             </div>
-            {!user && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMobileOpen(false);
-                  void signInWithGoogle();
-                }}
-                className="flex-1 py-2 px-4 rounded-lg bg-[#144535] dark:bg-[#2E7D63] text-white text-xs font-medium"
-              >
-                تسجيل الدخول بحساب Google
-              </button>
-            )}
-          </div>
-          <div className="pt-2">
-            <PWAInstallButton variant="subtle" className="w-full" />
           </div>
         </div>
       )}
-    </header>
+    </>
   );
 };

@@ -66,8 +66,103 @@
   animation: ripple-ring 450ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes gold-sheen-sweep {
+  0% {
+    transform: translateX(-140%) skewX(-22deg);
+  }
+  55%, 100% {
+    transform: translateX(240%) skewX(-22deg);
+  }
+}
+
+@keyframes gold-spark-twinkle {
+  0%, 100% {
+    opacity: 0.45;
+    transform: scale(0.85) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2) rotate(45deg);
+  }
+}
+
+@keyframes gold-glow-breathe {
+  0%, 100% {
+    box-shadow: 0 8px 28px -10px rgba(184, 137, 46, 0.32), inset 0 1px 0 rgba(255, 244, 204, 0.65);
+  }
+  50% {
+    box-shadow: 0 12px 36px -8px rgba(212, 175, 55, 0.52), inset 0 1px 0 rgba(255, 248, 220, 0.9);
+  }
+}
+
+@keyframes gold-burst {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.75;
+  }
+  100% {
+    transform: scale(1.28);
+    opacity: 0;
+  }
+}
+
+.gold-signature-card {
+  position: relative;
+  overflow: hidden;
+  animation: gold-glow-breathe 4.2s ease-in-out infinite;
+}
+
+.gold-signature-card::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 48%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 244, 199, 0.14) 25%,
+    rgba(255, 246, 205, 0.52) 50%,
+    rgba(255, 244, 199, 0.14) 75%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: gold-sheen-sweep 3.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.dark .gold-signature-card::before {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(247, 227, 157, 0.08) 25%,
+    rgba(255, 240, 173, 0.28) 50%,
+    rgba(247, 227, 157, 0.08) 75%,
+    transparent 100%
+  );
+}
+
+.gold-signature-card:hover::before {
+  animation-duration: 1.5s;
+}
+
+.gold-spark {
+  animation: gold-spark-twinkle 2.8s ease-in-out infinite;
+}
+
+.gold-spark-delay {
+  animation: gold-spark-twinkle 2.8s ease-in-out 1.4s infinite;
+}
+
+.animate-gold-burst {
+  animation: gold-burst 550ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-ripple-ring {
+  .animate-ripple-ring,
+  .gold-signature-card,
+  .gold-signature-card::before,
+  .gold-spark,
+  .gold-spark-delay,
+  .animate-gold-burst {
     animation: none;
   }
 }

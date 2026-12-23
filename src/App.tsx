@@ -89,6 +89,25 @@ function AppShell() {
       return false;
     }
   });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('mishkat_sidebar_collapsed') === '1';
+    } catch {
+      return false;
+    }
+  });
+
+  const handleToggleSidebar = () => {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('mishkat_sidebar_collapsed', next ? '1' : '0');
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   const [reminderToast, setReminderToast] = useState<string | null>(null);
   const [toastKind, setToastKind] = useState<'general' | 'adhan' | 'salawat' | 'adhkar'>('general');
@@ -466,8 +485,15 @@ function AppShell() {
         darkMode={darkMode}
         onToggleDarkMode={() => setDarkMode((d) => !d)}
         onShareSite={handleShareSite}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={handleToggleSidebar}
       />
 
+      <div
+        className={`flex-1 flex flex-col min-w-0 transition-[padding] duration-200 ${
+          sidebarCollapsed ? 'lg:pr-[76px]' : 'lg:pr-64'
+        }`}
+      >
       <GlobalAnnouncementsBanner onNotify={triggerReminder} />
 
       {notifPerm === 'default' && !notifPromptDismissed && (
@@ -570,7 +596,8 @@ function AppShell() {
         )}
       </main>
 
-      <Footer onNavigate={handleNavigate} />
+      <Footer />
+      </div>
       <PersistentAudioBar />
       <OfflineIndicator />
 
