@@ -113,6 +113,29 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             </p>
           </div>
         </div>
+
+        <div className="mt-7 pt-6 border-t border-[#C9A45C]/30 dark:border-[#C9A45C]/25 flex flex-col items-center justify-center">
+          <div className="w-full flex items-center justify-center gap-3 sm:gap-5">
+            <span className="h-px flex-1 max-w-[120px] bg-gradient-to-r from-transparent via-[#C9A45C]/60 to-[#C9A45C]/80" />
+            <a
+              href={WHATSAPP_ORDER_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              dir="ltr"
+              aria-label="Powered by Mohamed Ramadan Alherbawy - تواصل عبر واتساب"
+              className="group inline-flex flex-col sm:flex-row items-center gap-1 sm:gap-2.5 px-5 py-2.5 rounded-xl border border-[#C9A45C]/45 dark:border-[#D4AF37]/40 bg-gradient-to-b from-[#FAF4E6] via-[#F4E9D0] to-[#ECDCBA] dark:from-[#1B1A12] dark:via-[#18160E] dark:to-[#12110B] shadow-[0_6px_24px_-8px_rgba(166,124,46,0.35)] dark:shadow-[0_6px_28px_-8px_rgba(212,175,55,0.3)] hover:border-[#B8892E] dark:hover:border-[#E6C667] hover:shadow-[0_10px_30px_-8px_rgba(184,137,46,0.48)] hover:-translate-y-0.5 transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A45C]"
+            >
+              <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-[0.26em] text-[#8A6721] dark:text-[#C9A45C]/90">
+                Powered by
+              </span>
+              <span className="font-serif text-base sm:text-lg font-extrabold tracking-[0.04em] bg-gradient-to-r from-[#7D5A14] via-[#B58724] to-[#6E4D0F] dark:from-[#F7E39D] dark:via-[#D4AF37] dark:to-[#F3D882] bg-clip-text text-transparent">
+                Mohamed Ramadan Alherbawy
+              </span>
+              <MessageCircle className="w-3.5 h-3.5 text-[#9B7322] dark:text-[#E2C25E] group-hover:scale-110 transition-transform hidden sm:inline-block" />
+            </a>
+            <span className="h-px flex-1 max-w-[120px] bg-gradient-to-l from-transparent via-[#C9A45C]/60 to-[#C9A45C]/80" />
+          </div>
+        </div>
       </div>
     </footer>
   );
