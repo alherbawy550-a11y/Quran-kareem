@@ -372,14 +372,27 @@ const CHAT_KHUTBAH_SCHEMA = {
   required: ['reply', 'shouldUpdateKhutbah'],
 };
 
-// Lightweight per-IP rate limiter for long-running server environments
+// Bounded per-IP rate limiter for long-running server environments
 const rateLimitMap = new Map<string, { count: number; resetAt: number }>();
+const MAX_RATE_LIMIT_KEYS = 2000;
 
 export function checkRateLimitByKey(ipKey: string, maxPerMinute = 18): boolean {
   const now = Date.now();
-  const entry = rateLimitMap.get(ipKey);
+  const safeKey = ipKey.slice(0, 120);
+
+  if (rateLimitMap.size >= MAX_RATE_LIMIT_KEYS) {
+    for (const [k, v] of rateLimitMap) {
+      if (now > v.resetAt) rateLimitMap.delete(k);
+    }
+    if (rateLimitMap.size >= MAX_RATE_LIMIT_KEYS) {
+      const oldestKey = rateLimitMap.keys().next().value;
+      if (oldestKey) rateLimitMap.delete(oldestKey);
+    }
+  }
+
+  const entry = rateLimitMap.get(safeKey);
   if (!entry || now > entry.resetAt) {
-    rateLimitMap.set(ipKey, { count: 1, resetAt: now + 60_000 });
+    rateLimitMap.set(safeKey, { count: 1, resetAt: now + 60_000 });
     return true;
   }
   if (entry.count >= maxPerMinute) return false;

@@ -5,7 +5,13 @@ function escapeHtml(text: string): string {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function sanitizeFilename(raw: string): string {
+  const cleaned = raw.replace(/[^a-zA-Z0-9._\u0600-\u06FF-]/g, '-').replace(/-+/g, '-');
+  return cleaned.slice(0, 120) || 'mishkat-export.txt';
 }
 
 function triggerDownload(filename: string, content: string, mimeType: string) {
@@ -13,7 +19,7 @@ function triggerDownload(filename: string, content: string, mimeType: string) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = filename;
+  a.download = sanitizeFilename(filename);
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

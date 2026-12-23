@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, BookOpen, CalendarDays, Check, Compass, Copy, Download, Headphones, Images, Loader2, MoonStar, Play, RefreshCw, Share2, Sparkles, Video, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, CalendarDays, Check, Compass, Copy, Download, Headphones, Images, Loader2, MessageCircle, MoonStar, Play, RefreshCw, Share2, Sparkles, Video, X } from 'lucide-react';
 import { ActiveTab, PrayerTimingsData } from '../types/app';
 import { FEATURED_IMAGE_PATHS, QURAN_GALLERY_ITEMS, QuranGalleryItem, RECITERS } from '../lib/quranApi';
 import { PRAYER_CACHE_STORAGE_KEY, formatTime12h } from '../lib/prayerAlerts';
@@ -206,9 +206,23 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
                 </strong>
               </button>
             )}
-            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-4">
-              برعاية وتطوير: <strong className="font-semibold text-[#144535] dark:text-[#C9A45C]">محمد رمضان الحرباوي</strong>
-            </p>
+            <div className="mt-4 space-y-1.5 text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+              <p>
+                برعاية وتطوير: <strong className="font-semibold text-[#144535] dark:text-[#C9A45C]">محمد رمضان الحرباوي</strong>
+                <span className="mx-2 text-[#D8D0C1] dark:text-[#2F4038]">·</span>
+                <span>المنصة غير محققة للربح المادي نهائيًا</span>
+              </p>
+              <a
+                href={`https://wa.me/201500492203?text=${encodeURIComponent('السلام عليكم، أرغب في طلب موقع مثل منصة مشكاة.')}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[#144535] dark:text-[#C9A45C] hover:underline font-medium"
+              >
+                <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>إذا كنت ترغب في موقع مثل هذا، اطلب الآن عبر واتساب</span>
+                <span dir="ltr" className="tabular-nums font-semibold">201500492203</span>
+              </a>
+            </div>
           </div>
 
           <div className="lg:col-span-6">

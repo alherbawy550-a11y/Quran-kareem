@@ -1,7 +1,11 @@
 import React from 'react';
+import { MessageCircle } from 'lucide-react';
 import { ActiveTab } from '../types/app';
 import { PWAInstallButton } from './PWAInstallButton';
 import { useAuth } from '../contexts/AuthContext';
+
+const WHATSAPP_ORDER_NUMBER = '201500492203';
+const WHATSAPP_ORDER_URL = `https://wa.me/${WHATSAPP_ORDER_NUMBER}?text=${encodeURIComponent('السلام عليكم، أرغب في طلب موقع مثل منصة مشكاة.')}`;
 
 interface FooterProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -75,7 +79,30 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
           </nav>
         </div>
 
-        <div className="mt-8 pt-5 border-t border-[#E5DFD3] dark:border-[#28362F] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+        <div className="mt-7 rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#FEFDF9] dark:bg-[#141E19] px-4 py-3.5 sm:px-5 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <p className="text-xs sm:text-sm font-semibold text-[#144535] dark:text-[#C9A45C]">
+              المنصة غير محققة للربح المادي نهائيًا.
+            </p>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+              إذا كنت ترغب في تصميم موقع مثل هذا، اطلب الآن عبر واتساب.
+            </p>
+          </div>
+          <a
+            href={WHATSAPP_ORDER_URL}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#256750] text-white text-xs font-semibold transition-colors shrink-0 self-start sm:self-auto"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>اطلب الآن عبر واتساب</span>
+            <span dir="ltr" className="tabular-nums opacity-95">
+              {WHATSAPP_ORDER_NUMBER}
+            </span>
+          </a>
+        </div>
+
+        <div className="mt-6 pt-5 border-t border-[#E5DFD3] dark:border-[#28362F] flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#5C615B] dark:text-[#A9B1A9]">
           <p className="font-semibold text-[#144535] dark:text-[#C9A45C]">
             برعاية وتطوير: محمد رمضان الحرباوي
           </p>

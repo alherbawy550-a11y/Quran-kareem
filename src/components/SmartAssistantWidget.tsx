@@ -580,9 +580,10 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
   const handleShareWhatsApp = (text: string, sources?: string[]) => {
     const srcBlock = sources?.length ? `\n\nالمصادر: ${sources.join(' · ')}` : '';
     const full = `${text.slice(0, 1200)}${srcBlock}\n\n— عبر منصة مشكاة للقرآن الكريم`;
-    const url = `https://wa.me/?text=${encodeURIComponent(full)}`;
+    const safeUrl = sanitizeHttpsUrl(`https://wa.me/?text=${encodeURIComponent(full)}`);
+    if (!safeUrl) return;
     const link = document.createElement('a');
-    link.href = url;
+    link.href = safeUrl;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
     document.body.appendChild(link);
@@ -592,26 +593,26 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
 
   return (
     <>
-      {/* Bespoke Floating Mishkat Seal Launcher — calm, octagonal emblem, zero clutter */}
+      {/* Bespoke Floating Mishkat Seal Launcher — anchored strictly to the bottom-left corner edge */}
       {!open && (
         <div
-          className={`fixed left-4 sm:left-6 z-40 flex items-center gap-2.5 group transition-transform duration-200 ${
-            hasAudioBar ? 'bottom-24' : 'bottom-5 sm:bottom-6'
+          className={`fixed left-3.5 sm:left-4 z-40 group transition-transform duration-200 ${
+            hasAudioBar ? 'bottom-24' : 'bottom-4 sm:bottom-5'
           }`}
         >
           <button
             type="button"
             onClick={() => setOpen(true)}
             aria-label="افتح مساعد مشكاة الذكي والتحقق من الإجابات"
-            className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#192822] dark:hover:bg-[#1F312A] text-[#E8CE96] border border-[#C9A45C]/65 dark:border-[#C9A45C]/70 shadow-[0_10px_28px_-8px_rgba(12,35,27,0.5)] flex items-center justify-center transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FBF9F4] dark:focus-visible:ring-offset-[#101714]"
+            className="w-12 h-12 rounded-2xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#192822] dark:hover:bg-[#1F312A] text-[#E8CE96] border border-[#C9A45C]/65 dark:border-[#C9A45C]/70 shadow-[0_8px_24px_-6px_rgba(12,35,27,0.48)] flex items-center justify-center transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FBF9F4] dark:focus-visible:ring-offset-[#101714]"
           >
-            <MishkatEmblemIcon className="w-7 h-7 transition-transform duration-200 group-hover:scale-105" />
+            <MishkatEmblemIcon className="w-6 h-6 transition-transform duration-200 group-hover:scale-105" />
           </button>
 
-          {/* Quiet hover-only label on desktop (never permanently obstructing content) */}
+          {/* Hover tooltip positioned out of layout flow so it never pushes the icon toward center */}
           <span
             aria-hidden="true"
-            className="hidden sm:inline-block pointer-events-none opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 px-3 py-1.5 rounded-lg bg-[#144535] dark:bg-[#192822] text-[#FBF9F4] dark:text-[#E8CE96] border border-[#C9A45C]/40 text-[11px] font-medium whitespace-nowrap shadow-md"
+            className="hidden sm:inline-block absolute left-full top-1/2 -translate-y-1/2 ml-2.5 pointer-events-none opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 px-2.5 py-1.5 rounded-lg bg-[#144535] dark:bg-[#192822] text-[#FBF9F4] dark:text-[#E8CE96] border border-[#C9A45C]/40 text-[11px] font-medium whitespace-nowrap shadow-md"
           >
             اسأل مشكاة
             <span className="text-white/60 dark:text-[#A9B1A9] mr-1.5 font-normal">Ctrl+K</span>

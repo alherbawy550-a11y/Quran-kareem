@@ -23,22 +23,63 @@ const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === 'production';
 
 function getClientIp(req: Request): string {
-  return (
+  const raw =
     (typeof req.headers['x-forwarded-for'] === 'string'
       ? req.headers['x-forwarded-for'].split(',')[0].trim()
       : '') ||
     req.socket.remoteAddress ||
-    'unknown'
-  );
+    'unknown';
+  return raw.replace(/[^a-zA-Z0-9.:_-]/g, '').slice(0, 64) || 'unknown';
+}
+
+function isAllowedApiOrigin(req: Request): boolean {
+  const origin = req.headers.origin;
+  if (!origin || typeof origin !== 'string') return true;
+  let originHost = '';
+  try {
+    originHost = new URL(origin).host.toLowerCase();
+  } catch {
+    return false;
+  }
+  const forwardedHost =
+    typeof req.headers['x-forwarded-host'] === 'string'
+      ? req.headers['x-forwarded-host'].split(',')[0].trim().toLowerCase()
+      : '';
+  const host = typeof req.headers.host === 'string' ? req.headers.host.trim().toLowerCase() : '';
+  if (originHost === host || (forwardedHost && originHost === forwardedHost)) return true;
+  if (originHost.startsWith('localhost:') || originHost.startsWith('127.0.0.1:')) return true;
+  if (originHost.endsWith('.vercel.app') || originHost.endsWith('.run.app')) return true;
+  return false;
 }
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'geolocation=(self), camera=(), microphone=(self)');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    if (isProduction) {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method === 'POST' && !isAllowedApiOrigin(req)) {
+      res.status(403).json({ error: 'مصدر الطلب غير مصرح به.' });
+      return;
+    }
+    next();
+  });
+
   app.use(express.json({ limit: '6mb' }));
 
   app.get('/api/khutbah/health', (_req: Request, res: Response) => {
-    res.setHeader('Cache-Control', 'no-store');
     res.json({
       ok: true,
       configured: isGeminiConfigured(),

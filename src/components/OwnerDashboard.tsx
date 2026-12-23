@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { extractYouTubeId } from '../lib/quranApi';
+import { sanitizeYoutubeId } from '../lib/security';
 import {
   ActiveTab,
   AdminTab,
@@ -1153,15 +1154,17 @@ export const OwnerDashboard: React.FC<OwnerDashboardProps> = ({
                             {req.notes}
                           </p>
                         )}
-                        <a
-                          href={`https://www.youtube.com/watch?v=${req.youtubeId}`}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#144535] dark:text-[#C9A45C] hover:underline"
-                        >
-                          <ExternalLink className="w-3 h-3" />
-                          معاينة الرابط قبل الموافقة
-                        </a>
+                        {sanitizeYoutubeId(req.youtubeId) && (
+                          <a
+                            href={`https://www.youtube.com/watch?v=${sanitizeYoutubeId(req.youtubeId)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-[#144535] dark:text-[#C9A45C] hover:underline"
+                          >
+                            <ExternalLink className="w-3 h-3" />
+                            معاينة الرابط قبل الموافقة
+                          </a>
+                        )}
                       </div>
                     </div>
 
