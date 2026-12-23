@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, Heart, VolumeX, X } from 'lucide-react';
+import { Bell, Heart, Volume2, VolumeX, X } from 'lucide-react';
 import { ActiveTab, AdminTab, SacredMonthId } from './types/app';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
@@ -27,22 +27,32 @@ import {
   AlertPrayerKey,
   PRAYER_AR_LABELS,
   PRAYER_CACHE_STORAGE_KEY,
-  SALAWAT_PHRASES,
+  QUICK_ADHKAR_SETS,
   applyMinuteOffset,
   formatTime12h,
+  getTodayKey,
+  hasAlertFired,
   incrementSalawatCount,
   isAdhanPlaying,
+  isDhikrSpeaking,
+  loadLastSalawatFiredAt,
   loadPrayerAlertSettings,
   loadPrayerCalcPrefs,
   loadSalawatSettings,
+  markAlertFired,
+  parsePrayerTimeMinutes,
+  pickNextDhikrPhrase,
   playAdhanAudio,
   playSalawatChime,
   playSoftAdhanChime,
+  saveLastSalawatFiredAt,
   sendMishkatNotification,
-  speakSalawatArabic,
+  speakDhikrArabic,
   stopCurrentAdhan,
+  stopCurrentDhikrSpeech,
+  unlockMishkatAudio,
 } from './lib/prayerAlerts';
-import { PRAYER_CITIES, fetchPrayerTimesByCity } from './lib/quranApi';
+import { PRAYER_CITIES, fetchPrayerTimesByCity, fetchPrayerTimesByCoords } from './lib/quranApi';
 import { PrayerTimingsData } from './types/app';
 import { Footer } from './components/Footer';
 import { ShareModal } from './components/ShareModal';
@@ -77,56 +87,95 @@ function AppShell() {
   });
 
   const [reminderToast, setReminderToast] = useState<string | null>(null);
-  const [toastKind, setToastKind] = useState<'general' | 'adhan' | 'salawat'>('general');
+  const [toastKind, setToastKind] = useState<'general' | 'adhan' | 'salawat' | 'adhkar'>('general');
   const [adhanPlaying, setAdhanPlaying] = useState<boolean>(isAdhanPlaying);
-  const firedRef = useRef<Set<string>>(new Set());
-  const salawatLastFiredRef = useRef<number>(Date.now());
+  const [adhanBlocked, setAdhanBlocked] = useState<boolean>(false);
+  const [dhikrSpeaking, setDhikrSpeaking] = useState<boolean>(isDhikrSpeaking);
   const salawatIdxRef = useRef<number>(0);
 
   const triggerReminder = useCallback(
-    (message: string, kind: 'general' | 'adhan' | 'salawat' = 'general') => {
+    (message: string, kind: 'general' | 'adhan' | 'salawat' | 'adhkar' = 'general') => {
       setToastKind(kind);
+      if (kind !== 'adhan') setAdhanBlocked(false);
       setReminderToast(message);
       const title =
         kind === 'adhan'
           ? 'حان الآن موعد الأذان — مشكاة'
           : kind === 'salawat'
           ? 'صلِّ على النبي ﷺ'
+          : kind === 'adhkar'
+          ? 'ذِكْر الله — مشكاة'
           : 'تذكير من مشكاة';
-      void sendMishkatNotification(title, message, `mishkat-${kind}`);
+      void sendMishkatNotification(title, message, `mishkat-${kind}`, kind === 'adhan');
     },
     []
   );
 
+  // Unlock Web Audio & speechSynthesis voices on the very first user gesture
+  useEffect(() => {
+    const onFirstGesture = () => {
+      unlockMishkatAudio();
+    };
+    window.addEventListener('pointerdown', onFirstGesture, { once: true, passive: true });
+    window.addEventListener('keydown', onFirstGesture, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', onFirstGesture);
+      window.removeEventListener('keydown', onFirstGesture);
+    };
+  }, []);
+
   useEffect(() => {
     const onAdhanState = (e: Event) => {
       const detail = (e as CustomEvent<{ playing?: boolean }>).detail;
-      setAdhanPlaying(Boolean(detail?.playing));
+      const playing = Boolean(detail?.playing);
+      setAdhanPlaying(playing);
+      if (playing) setAdhanBlocked(false);
     };
-    const onSalawatUpdated = () => {
-      salawatLastFiredRef.current = Date.now();
+    const onDhikrState = (e: Event) => {
+      const detail = (e as CustomEvent<{ speaking?: boolean }>).detail;
+      setDhikrSpeaking(Boolean(detail?.speaking));
     };
     window.addEventListener('mishkat-adhan-state', onAdhanState);
-    window.addEventListener('mishkat-salawat-updated', onSalawatUpdated);
+    window.addEventListener('mishkat-dhikr-state', onDhikrState);
     return () => {
       window.removeEventListener('mishkat-adhan-state', onAdhanState);
-      window.removeEventListener('mishkat-salawat-updated', onSalawatUpdated);
+      window.removeEventListener('mishkat-dhikr-state', onDhikrState);
     };
   }, []);
 
   useEffect(() => {
     const checkPrayerCache = async () => {
       try {
-        const todayKey = new Date().toISOString().slice(0, 10);
+        const todayKey = getTodayKey();
         const raw = localStorage.getItem(PRAYER_CACHE_STORAGE_KEY);
         if (raw) {
-          const parsed = JSON.parse(raw) as { dateKey?: string };
-          if (parsed.dateKey === todayKey) return;
+          const parsed = JSON.parse(raw) as { dateKey?: string; timings?: PrayerTimingsData };
+          if (parsed.dateKey === todayKey && parsed.timings?.Fajr) return;
+        }
+        const calc = loadPrayerCalcPrefs();
+        let coords: { lat: number; lng: number } | null = null;
+        try {
+          const rawCoords = localStorage.getItem('mishkat_prayer_coords_v1');
+          if (rawCoords) {
+            const p = JSON.parse(rawCoords) as { lat?: number; lng?: number };
+            if (Number.isFinite(p.lat) && Number.isFinite(p.lng)) {
+              coords = { lat: Number(p.lat), lng: Number(p.lng) };
+            }
+          }
+        } catch {
+          // ignore
         }
         const savedCityId = localStorage.getItem('mishkat_prayer_city');
         const city = PRAYER_CITIES.find((c) => c.id === savedCityId) || PRAYER_CITIES[0];
-        const calc = loadPrayerCalcPrefs();
-        const rawData = await fetchPrayerTimesByCity(city, calc.methodOverride, calc.school);
+        const customLabel = localStorage.getItem('mishkat_prayer_custom_label_v1');
+        const rawData = coords
+          ? await fetchPrayerTimesByCoords(
+              coords.lat,
+              coords.lng,
+              calc.methodOverride === 'auto' ? 5 : calc.methodOverride,
+              calc.school
+            )
+          : await fetchPrayerTimesByCity(city, calc.methodOverride, calc.school);
         const data: PrayerTimingsData = calc.offsetMinutes
           ? {
               ...rawData,
@@ -140,34 +189,45 @@ function AppShell() {
           : rawData;
         localStorage.setItem(
           PRAYER_CACHE_STORAGE_KEY,
-          JSON.stringify({ dateKey: todayKey, cityName: city.nameAr, timings: data })
+          JSON.stringify({
+            dateKey: todayKey,
+            cityName: customLabel || city.nameAr,
+            timings: data,
+          })
         );
         window.dispatchEvent(new Event('mishkat-prayer-cache-updated'));
       } catch {
         // Ignore offline errors
       }
     };
-    void checkPrayerCache();
 
     const checkRemindersAndPrayers = () => {
       const now = new Date();
-      const hh = String(now.getHours()).padStart(2, '0');
-      const mm = String(now.getMinutes()).padStart(2, '0');
-      const timeStr = `${hh}:${mm}`;
       const nowMins = now.getHours() * 60 + now.getMinutes();
-      const dayStr = `${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`;
+      const dayStr = getTodayKey();
 
-      // Custom user reminders
+      // Custom user reminders (e.g. أذكار الصباح والمساء) with 3-minute catch-up window
       const items = loadReminders();
       items.forEach((item) => {
-        if (!item.enabled || item.time !== timeStr) return;
-        const key = `${dayStr}:${item.id}:${timeStr}`;
-        if (firedRef.current.has(key)) return;
-        firedRef.current.add(key);
-        triggerReminder(`${item.title} (${item.category})`, 'general');
+        if (!item.enabled) return;
+        const rMins = parsePrayerTimeMinutes(item.time);
+        if (rMins === null || nowMins < rMins || nowMins > rMins + 2) return;
+        const key = `${dayStr}:custom:${item.id}:${item.time}`;
+        if (hasAlertFired(key)) return;
+        markAlertFired(key);
+        if (item.category === 'أذكار') {
+          const isEvening = item.title.includes('مساء') || rMins >= 14 * 60;
+          const set = QUICK_ADHKAR_SETS.find((s) => s.id === (isEvening ? 'masa' : 'sabah'));
+          playSalawatChime();
+          if (set) void speakDhikrArabic(set.spokenText);
+          triggerReminder(`${item.title} — ${set ? set.subtitle : item.category}`, 'adhkar');
+        } else {
+          playSalawatChime();
+          triggerReminder(`${item.title} (${item.category})`, 'general');
+        }
       });
 
-      // Prayer time alerts + real Adhan audio
+      // Prayer time alerts + real Adhan audio (5-minute catch-up window for backgrounded tabs)
       const alertSettings = loadPrayerAlertSettings();
       if (alertSettings.enabled) {
         try {
@@ -183,28 +243,36 @@ function AppShell() {
               (['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'] as AlertPrayerKey[]).forEach((pKey) => {
                 if (!alertSettings.prayers[pKey]) return;
                 const pTime = timings[pKey];
-                if (!pTime || !pTime.includes(':')) return;
-                const [ph, pm] = pTime.split(':').map(Number);
-                if (!Number.isFinite(ph) || !Number.isFinite(pm)) return;
-                const prayerMins = ph * 60 + pm;
+                const prayerMins = parsePrayerTimeMinutes(pTime);
+                if (prayerMins === null) return;
                 const label = PRAYER_AR_LABELS[pKey];
 
-                if (nowMins === prayerMins) {
+                if (nowMins >= prayerMins && nowMins <= prayerMins + 4) {
                   const key = `${dayStr}:prayer:${pKey}`;
-                  if (!firedRef.current.has(key)) {
-                    firedRef.current.add(key);
-                    if (alertSettings.chimeEnabled) {
-                      void playAdhanAudio(alertSettings.adhanVoiceId, alertSettings.adhanVolume);
-                    }
+                  if (!hasAlertFired(key)) {
+                    markAlertFired(key);
                     triggerReminder(
                       `حان الآن موعد صلاة ${label} (${formatTime12h(pTime)})${parsed.cityName ? ` — ${parsed.cityName}` : ''}`,
                       'adhan'
                     );
+                    if (alertSettings.chimeEnabled) {
+                      void playAdhanAudio(alertSettings.adhanVoiceId, alertSettings.adhanVolume).then(
+                        (mode) => {
+                          if (mode === 'blocked') {
+                            setAdhanBlocked(true);
+                          }
+                        }
+                      );
+                    }
                   }
-                } else if (alertSettings.preAlert10m && nowMins === prayerMins - 10) {
+                } else if (
+                  alertSettings.preAlert10m &&
+                  nowMins >= prayerMins - 10 &&
+                  nowMins <= prayerMins - 8
+                ) {
                   const key = `${dayStr}:pre10:${pKey}`;
-                  if (!firedRef.current.has(key)) {
-                    firedRef.current.add(key);
+                  if (!hasAlertFired(key)) {
+                    markAlertFired(key);
                     if (alertSettings.chimeEnabled) playSoftAdhanChime();
                     triggerReminder(
                       `باقي 10 دقائق على صلاة ${label} (${formatTime12h(pTime)}) — استعد للصلاة`,
@@ -220,33 +288,58 @@ function AppShell() {
         }
       }
 
-      // Periodic Salawat reminder («صلِّ على النبي ﷺ»)
+      // Periodic Salawat & Spoken Adhkar reminder (persisted across reloads/tab switches)
       const salawat = loadSalawatSettings();
       if (salawat.enabled) {
         const intervalMs = salawat.intervalMinutes * 60_000;
-        if (Date.now() - salawatLastFiredRef.current >= intervalMs) {
-          salawatLastFiredRef.current = Date.now();
-          const phrase = SALAWAT_PHRASES[salawatIdxRef.current % SALAWAT_PHRASES.length];
+        const lastFired = loadLastSalawatFiredAt();
+        if (Date.now() - lastFired >= intervalMs) {
+          saveLastSalawatFiredAt(Date.now());
+          const picked = pickNextDhikrPhrase(salawat.mode, salawatIdxRef.current);
           salawatIdxRef.current += 1;
-          if (salawat.chimeEnabled) playSalawatChime();
-          if (salawat.voiceEnabled) {
-            window.setTimeout(() => speakSalawatArabic(), 350);
+          if (salawat.chimeEnabled && !isAdhanPlaying()) playSalawatChime();
+          if (salawat.voiceEnabled && !isAdhanPlaying()) {
+            window.setTimeout(() => {
+              void speakDhikrArabic(picked.text);
+            }, salawat.chimeEnabled ? 300 : 0);
           }
-          triggerReminder(phrase, 'salawat');
+          triggerReminder(picked.text, picked.kind);
         }
       }
     };
 
-    const timer = window.setInterval(checkRemindersAndPrayers, 15000);
-    return () => window.clearInterval(timer);
+    const init = async () => {
+      await checkPrayerCache();
+      checkRemindersAndPrayers();
+    };
+    void init();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkRemindersAndPrayers();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    const timer = window.setInterval(checkRemindersAndPrayers, 10000);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(timer);
+    };
   }, [triggerReminder]);
 
   useEffect(() => {
     if (!reminderToast) return;
-    const ms = toastKind === 'adhan' ? 45000 : toastKind === 'salawat' ? 18000 : 9000;
+    const ms =
+      toastKind === 'adhan'
+        ? adhanBlocked
+          ? 120000
+          : 60000
+        : toastKind === 'salawat' || toastKind === 'adhkar'
+        ? 22000
+        : 10000;
     const timeout = window.setTimeout(() => setReminderToast(null), ms);
     return () => window.clearTimeout(timeout);
-  }, [reminderToast, toastKind]);
+  }, [reminderToast, toastKind, adhanBlocked]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -385,7 +478,7 @@ function AppShell() {
       {reminderToast && (
         <div
           role="alert"
-          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,460px)] rounded-xl border border-[#C9A45C]/70 bg-[#FEFDF9] dark:bg-[#17211C] shadow-xl p-4 text-right space-y-3"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 w-[min(92vw,470px)] rounded-xl border border-[#C9A45C]/80 bg-[#FEFDF9] dark:bg-[#17211C] shadow-xl p-4 text-right space-y-3"
         >
           <div className="flex items-start gap-3">
             <Bell className="w-5 h-5 text-[#144535] dark:text-[#C9A45C] shrink-0 mt-0.5" />
@@ -395,11 +488,18 @@ function AppShell() {
                   ? 'حان الآن موعد الأذان'
                   : toastKind === 'salawat'
                   ? 'صلِّ على النبي ﷺ'
+                  : toastKind === 'adhkar'
+                  ? 'ذِكْر الله — ألا بذكر الله تطمئن القلوب'
                   : 'تذكير من مشكاة'}
               </div>
               <p className="text-sm text-[#1B1E1C] dark:text-[#F2EFE9] leading-relaxed mt-0.5">
                 {reminderToast}
               </p>
+              {toastKind === 'adhan' && adhanBlocked && !adhanPlaying && (
+                <p className="text-[11px] text-amber-700 dark:text-amber-300 mt-1">
+                  المتصفح منع التشغيل التلقائي للصوت — اضغط الزر بالأسفل لسماع الأذان فوراً.
+                </p>
+              )}
             </div>
             <button
               type="button"
@@ -410,9 +510,27 @@ function AppShell() {
               <X className="w-4 h-4" />
             </button>
           </div>
-          {(toastKind === 'adhan' || adhanPlaying || toastKind === 'salawat') && (
+          {(toastKind === 'adhan' ||
+            adhanPlaying ||
+            toastKind === 'salawat' ||
+            toastKind === 'adhkar' ||
+            dhikrSpeaking) && (
             <div className="flex flex-wrap items-center gap-2 pr-8">
-              {(toastKind === 'adhan' || adhanPlaying) && (
+              {toastKind === 'adhan' && !adhanPlaying && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const s = loadPrayerAlertSettings();
+                    setAdhanBlocked(false);
+                    void playAdhanAudio(s.adhanVoiceId, s.adhanVolume);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#144535] text-white text-xs font-semibold hover:bg-[#0F3629] transition-colors"
+                >
+                  <Volume2 className="w-3.5 h-3.5" />
+                  تشغيل صوت الأذان الآن
+                </button>
+              )}
+              {(toastKind === 'adhan' || adhanPlaying) && adhanPlaying && (
                 <button
                   type="button"
                   onClick={() => {
@@ -425,7 +543,7 @@ function AppShell() {
                   إيقاف الأذان
                 </button>
               )}
-              {toastKind === 'salawat' && (
+              {(toastKind === 'salawat' || toastKind === 'adhkar') && (
                 <button
                   type="button"
                   onClick={() => {
@@ -435,7 +553,17 @@ function AppShell() {
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C9A45C] text-[#1B1E1C] text-xs font-semibold hover:bg-[#B89249] transition-colors"
                 >
                   <Heart className="w-3.5 h-3.5" />
-                  صلّيت عليه ﷺ
+                  {toastKind === 'salawat' ? 'صلّيت عليه ﷺ' : 'تم الذِّكر ✓'}
+                </button>
+              )}
+              {dhikrSpeaking && (
+                <button
+                  type="button"
+                  onClick={stopCurrentDhikrSpeech}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] text-xs font-medium hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+                >
+                  <VolumeX className="w-3.5 h-3.5" />
+                  إيقاف الصوت
                 </button>
               )}
             </div>

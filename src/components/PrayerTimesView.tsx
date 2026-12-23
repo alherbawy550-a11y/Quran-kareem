@@ -32,11 +32,17 @@ import {
   PRAYER_CALC_METHODS,
   PrayerAlertSettings,
   PrayerCalcPrefs,
+  QUICK_ADHKAR_SETS,
+  SalawatMode,
   SalawatReminderSettings,
   applyMinuteOffset,
   formatTime12h,
+  getTodayKey,
   incrementSalawatCount,
   isAdhanPlaying,
+  isAudioUnlocked,
+  isDhikrSpeaking,
+  loadLastSalawatFiredAt,
   loadPrayerAlertSettings,
   loadPrayerCalcPrefs,
   loadSalawatSettings,
@@ -46,13 +52,20 @@ import {
   savePrayerCalcPrefs,
   saveSalawatSettings,
   sendMishkatNotification,
-  speakSalawatArabic,
+  speakDhikrArabic,
   stopCurrentAdhan,
+  stopCurrentDhikrSpeech,
+  unlockMishkatAudio,
 } from '../lib/prayerAlerts';
 import { PrayerCity, PrayerTimingsData } from '../types/app';
 
 const ALERT_KEYS: AlertPrayerKey[] = ['Fajr', 'Dhuhr', 'Asr', 'Maghrib', 'Isha'];
-const SALAWAT_INTERVALS: SalawatReminderSettings['intervalMinutes'][] = [5, 10, 15, 30, 60];
+const SALAWAT_INTERVALS: SalawatReminderSettings['intervalMinutes'][] = [1, 3, 5, 10, 15, 30, 60];
+const SALAWAT_MODES: { id: SalawatMode; label: string }[] = [
+  { id: 'both', label: 'صلاة على النبي ﷺ + أذكار متنوعة' },
+  { id: 'salawat', label: 'صلاة على النبي ﷺ فقط' },
+  { id: 'adhkar', label: 'أذكار متنوعة فقط' },
+];
 
 const PRAYER_LIST: {
   key: keyof Pick<PrayerTimingsData, 'Fajr' | 'Sunrise' | 'Dhuhr' | 'Asr' | 'Maghrib' | 'Isha'>;
@@ -146,6 +159,10 @@ export const PrayerTimesView: React.FC = () => {
   const [salawat, setSalawat] = useState<SalawatReminderSettings>(loadSalawatSettings);
   const [calcPrefs, setCalcPrefs] = useState<PrayerCalcPrefs>(loadPrayerCalcPrefs);
   const [adhanPlaying, setAdhanPlaying] = useState<boolean>(isAdhanPlaying);
+  const [dhikrSpeaking, setDhikrSpeaking] = useState<boolean>(isDhikrSpeaking);
+  const [activeQuickSetId, setActiveQuickSetId] = useState<string | null>(null);
+  const [audioUnlocked, setAudioUnlocked] = useState<boolean>(isAudioUnlocked);
+  const [countdownSec, setCountdownSec] = useState<number>(0);
   const [notifStatus, setNotifStatus] = useState<NotificationPermission | 'unsupported'>(() => {
     if (typeof window === 'undefined' || !('Notification' in window)) return 'unsupported';
     return Notification.permission;
@@ -167,20 +184,46 @@ export const PrayerTimesView: React.FC = () => {
     [compareCityId]
   );
 
-  // Keep synced with global Adhan playback & Salawat counter updates
+  // Keep synced with global Adhan playback, Dhikr voice, audio unlock & Salawat counter updates
   useEffect(() => {
     const onAdhanState = (e: Event) => {
       const detail = (e as CustomEvent<{ playing?: boolean }>).detail;
       setAdhanPlaying(Boolean(detail?.playing));
     };
+    const onDhikrState = (e: Event) => {
+      const detail = (e as CustomEvent<{ speaking?: boolean }>).detail;
+      const speaking = Boolean(detail?.speaking);
+      setDhikrSpeaking(speaking);
+      if (!speaking) setActiveQuickSetId(null);
+    };
+    const onAudioUnlocked = () => setAudioUnlocked(true);
     const onSalawatUpdate = () => setSalawat(loadSalawatSettings());
     window.addEventListener('mishkat-adhan-state', onAdhanState);
+    window.addEventListener('mishkat-dhikr-state', onDhikrState);
+    window.addEventListener('mishkat-audio-unlocked', onAudioUnlocked);
     window.addEventListener('mishkat-salawat-updated', onSalawatUpdate);
     return () => {
       window.removeEventListener('mishkat-adhan-state', onAdhanState);
+      window.removeEventListener('mishkat-dhikr-state', onDhikrState);
+      window.removeEventListener('mishkat-audio-unlocked', onAudioUnlocked);
       window.removeEventListener('mishkat-salawat-updated', onSalawatUpdate);
     };
   }, []);
+
+  // Live countdown ticker until the next Salawat / Adhkar voice reminder
+  useEffect(() => {
+    const compute = () => {
+      if (!salawat.enabled) {
+        setCountdownSec(0);
+        return;
+      }
+      const nextAt = loadLastSalawatFiredAt() + salawat.intervalMinutes * 60_000;
+      setCountdownSec(Math.max(0, Math.ceil((nextAt - Date.now()) / 1000)));
+    };
+    compute();
+    const id = window.setInterval(compute, 1000);
+    return () => window.clearInterval(id);
+  }, [salawat.enabled, salawat.intervalMinutes]);
 
   const updateAlerts = (next: PrayerAlertSettings) => {
     setAlerts(next);
@@ -223,6 +266,7 @@ export const PrayerTimesView: React.FC = () => {
   };
 
   const triggerTestAdhan = async () => {
+    unlockMishkatAudio();
     const sampleTime = rawTimings
       ? formatTime12h(applyMinuteOffset(rawTimings.Fajr, calcPrefs.offsetMinutes))
       : '5:15 ص';
@@ -233,18 +277,40 @@ export const PrayerTimesView: React.FC = () => {
     const mode = await playAdhanAudio(alerts.adhanVoiceId, alerts.adhanVolume);
     if (mode === 'chime' && alerts.adhanVoiceId !== 'chime') {
       showTempToast('تعذّر تشغيل التسجيل الخارجي الآن، فتم تشغيل النغمة الهادئة البديلة.');
+    } else if (mode === 'blocked') {
+      showTempToast('المتصفح طلب تفاعلاً مباشراً لتشغيل الصوت. اضغط زر التشغيل مرة أخرى.');
     }
-    await sendMishkatNotification('تجربة الأذان — مشكاة', msg, 'mishkat-adhan-test');
+    await sendMishkatNotification('تجربة الأذان — مشكاة', msg, 'mishkat-adhan-test', true);
   };
 
   const triggerTestSalawat = async () => {
-    const msg = 'اللهم صلِّ وسلِّم على نبينا محمد ﷺ';
-    showTempToast(`تذكير: ${msg}`);
+    unlockMishkatAudio();
+    const msg =
+      salawat.mode === 'adhkar'
+        ? 'سبحان الله وبحمده، سبحان الله العظيم، لا إله إلا الله وحده لا شريك له'
+        : 'اللهم صلِّ وسلِّم على نبينا محمد، سبحان الله وبحمده سبحان الله العظيم';
+    showTempToast(`تجربة النطق: ${msg}`);
     if (salawat.chimeEnabled) playSalawatChime();
     if (salawat.voiceEnabled) {
-      window.setTimeout(() => speakSalawatArabic(), salawat.chimeEnabled ? 350 : 0);
+      await speakDhikrArabic(msg);
     }
-    await sendMishkatNotification('صلِّ على النبي ﷺ — مشكاة', msg, 'mishkat-salawat-test');
+    await sendMishkatNotification('صلِّ على النبي ﷺ والأذكار — مشكاة', msg, 'mishkat-salawat-test');
+  };
+
+  const handlePlayQuickAdhkar = async (setId: string, label: string, spokenText: string) => {
+    unlockMishkatAudio();
+    if (activeQuickSetId === setId && dhikrSpeaking) {
+      stopCurrentDhikrSpeech();
+      setActiveQuickSetId(null);
+      return;
+    }
+    if (adhanPlaying) stopCurrentAdhan();
+    setActiveQuickSetId(setId);
+    showTempToast(`يُتلى الآن: ${label}`);
+    const mode = await speakDhikrArabic(spokenText);
+    if (mode === 'none' || mode === 'blocked') {
+      setActiveQuickSetId(null);
+    }
   };
 
   useEffect(() => {
@@ -297,7 +363,7 @@ export const PrayerTimesView: React.FC = () => {
   useEffect(() => {
     if (!timings) return;
     try {
-      const todayKey = new Date().toISOString().slice(0, 10);
+      const todayKey = getTodayKey();
       localStorage.setItem(
         PRAYER_CACHE_STORAGE_KEY,
         JSON.stringify({
@@ -997,44 +1063,102 @@ export const PrayerTimesView: React.FC = () => {
             </div>
           </div>
 
-          {/* Dedicated Periodic Salawat («صلِّ على النبي ﷺ») Reminder Card */}
-          <div className="border border-[#C9A45C]/55 rounded-2xl bg-gradient-to-l from-[#144535]/[0.06] to-transparent dark:from-[#C9A45C]/12 dark:bg-[#17211C] p-6 space-y-5">
+          {/* Dedicated Periodic Salawat & Spoken Adhkar Card */}
+          <div className="border border-[#C9A45C]/60 rounded-2xl bg-gradient-to-l from-[#144535]/[0.07] to-transparent dark:from-[#C9A45C]/12 dark:bg-[#17211C] p-6 space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
                   <Heart className="w-5 h-5 text-[#8A6A2F] dark:text-[#E4C98B]" />
-                  تذكير «صلِّ على النبي ﷺ» الدوري
+                  الأذكار الصوتية وتذكير «صلِّ على النبي ﷺ»
                 </h2>
                 <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mt-1">
-                  يُذكّرك الموقع بصوت عربي وإشعار هادئ بالصلاة على النبي ﷺ تلقائياً أينما كنت تتصفّح المنصة.
+                  ينطق الموقع تلقائياً بالصلاة على النبي ﷺ والأذكار المأثورة بصوت عربي هادئ مع إشعار الجهاز.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  const next = { ...salawat, enabled: !salawat.enabled };
-                  updateSalawat(next);
-                  if (next.enabled && notifStatus === 'default') {
-                    void requestNotif();
-                  }
-                }}
-                className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors shrink-0 ${
-                  salawat.enabled
-                    ? 'bg-[#144535] text-white dark:bg-[#C9A45C] dark:text-[#101714]'
-                    : 'border border-[#C9A45C] text-[#7A5C24] dark:text-[#E4C98B] hover:bg-[#C9A45C]/15'
-                }`}
-              >
-                {salawat.enabled ? 'التذكير مفعّل ✓' : 'تفعيل التذكير الآن'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {salawat.enabled && (
+                  <span className="px-2.5 py-1.5 rounded-lg bg-[#144535]/10 dark:bg-[#2E7D63]/20 text-[11px] font-semibold text-[#144535] dark:text-[#98C9B7] tabular-nums">
+                    القادم خلال {Math.floor(countdownSec / 60)}:
+                    {String(countdownSec % 60).padStart(2, '0')}
+                  </span>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockMishkatAudio();
+                    const next = { ...salawat, enabled: !salawat.enabled };
+                    updateSalawat(next);
+                    if (next.enabled && notifStatus === 'default') {
+                      void requestNotif();
+                    }
+                  }}
+                  className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors ${
+                    salawat.enabled
+                      ? 'bg-[#144535] text-white dark:bg-[#C9A45C] dark:text-[#101714]'
+                      : 'border border-[#C9A45C] text-[#7A5C24] dark:text-[#E4C98B] hover:bg-[#C9A45C]/15'
+                  }`}
+                >
+                  {salawat.enabled ? 'مفعّل ويعمل ✓' : 'تفعيل التذكير الآن'}
+                </button>
+              </div>
             </div>
 
+            {/* Audio unlock status for mobile/Chrome autoplay */}
+            {!audioUnlocked ? (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/70 dark:border-amber-700/50 bg-amber-50/80 dark:bg-amber-950/30 px-4 py-2.5">
+                <p className="text-[11px] text-amber-900 dark:text-amber-200">
+                  اضغط مرة واحدة لتفعيل التشغيل التلقائي لصوت الأذان والأذكار في المتصفح.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockMishkatAudio();
+                    playSalawatChime();
+                    if (notifStatus === 'default') void requestNotif();
+                    showTempToast('تم تفعيل الصوت التلقائي للأذان والأذكار بنجاح ✓');
+                  }}
+                  className="px-3 py-1 rounded-lg bg-amber-700 hover:bg-amber-800 text-white text-[11px] font-semibold shrink-0"
+                >
+                  تفعيل الصوت الآن
+                </button>
+              </div>
+            ) : (
+              <p className="text-[11px] text-[#144535] dark:text-[#98C9B7] inline-flex items-center gap-1.5">
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                الصوت التلقائي مفعّل وجاهز لنطق الأذان والأذكار في وقتها.
+              </p>
+            )}
+
+            {/* Mode Selector */}
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs text-[#5C615B] dark:text-[#A9B1A9] ml-1">محتوى التذكير:</span>
+              {SALAWAT_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => updateSalawat({ ...salawat, mode: m.id })}
+                  className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors ${
+                    salawat.mode === m.id
+                      ? 'bg-[#C9A45C] border-[#C9A45C] text-[#1B1E1C] font-semibold'
+                      : 'border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Interval Selector */}
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-xs text-[#5C615B] dark:text-[#A9B1A9] ml-1">التكرار كل:</span>
               {SALAWAT_INTERVALS.map((mins) => (
                 <button
                   key={mins}
                   type="button"
-                  onClick={() => updateSalawat({ ...salawat, intervalMinutes: mins })}
+                  onClick={() => {
+                    unlockMishkatAudio();
+                    updateSalawat({ ...salawat, intervalMinutes: mins });
+                  }}
                   className={`px-3 py-1.5 rounded-lg border text-xs font-medium tabular-nums transition-colors ${
                     salawat.intervalMinutes === mins
                       ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#2E7D63] dark:border-[#2E7D63]'
@@ -1044,6 +1168,53 @@ export const PrayerTimesView: React.FC = () => {
                   {mins === 60 ? 'ساعة' : `${mins} د`}
                 </button>
               ))}
+            </div>
+
+            {/* Quick Play Adhkar Audio Sets */}
+            <div className="space-y-2 pt-2 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                  استمع الآن إلى الأذكار بصوت هادئ:
+                </span>
+                {dhikrSpeaking && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopCurrentDhikrSpeech();
+                      setActiveQuickSetId(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-700 text-white text-[11px] font-medium"
+                  >
+                    <Square className="w-3 h-3 fill-current" />
+                    إيقاف التلاوة
+                  </button>
+                )}
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {QUICK_ADHKAR_SETS.map((set) => {
+                  const playingThis = activeQuickSetId === set.id && dhikrSpeaking;
+                  return (
+                    <button
+                      key={set.id}
+                      type="button"
+                      onClick={() => void handlePlayQuickAdhkar(set.id, set.label, set.spokenText)}
+                      className={`p-2.5 rounded-xl border text-right transition-colors ${
+                        playingThis
+                          ? 'bg-[#144535] border-[#144535] text-white dark:bg-[#2E7D63]'
+                          : 'border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#101714] hover:border-[#C9A45C] text-[#1B1E1C] dark:text-[#F2EFE9]'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="text-xs font-semibold">{set.label}</span>
+                        <Volume2 className={`w-3.5 h-3.5 shrink-0 ${playingThis ? 'text-[#E4C98B] animate-pulse' : 'text-[#8A6A2F] dark:text-[#C9A45C]'}`} />
+                      </div>
+                      <p className={`text-[10px] mt-0.5 line-clamp-1 ${playingThis ? 'text-white/80' : 'text-[#5C615B] dark:text-[#A9B1A9]'}`}>
+                        {set.subtitle}
+                      </p>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70">
@@ -1057,7 +1228,7 @@ export const PrayerTimesView: React.FC = () => {
                     }
                     className="w-4 h-4 accent-[#144535]"
                   />
-                  نطق «اللهم صلِّ وسلم على نبينا محمد»
+                  نطق صوتي عربي واضح
                 </label>
                 <label className="inline-flex items-center gap-2 cursor-pointer">
                   <input
@@ -1068,7 +1239,7 @@ export const PrayerTimesView: React.FC = () => {
                     }
                     className="w-4 h-4 accent-[#144535]"
                   />
-                  نغمة هادئة
+                  نغمة تنبيه هادئة
                 </label>
               </div>
 
@@ -1081,15 +1252,15 @@ export const PrayerTimesView: React.FC = () => {
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#C9A45C]/20 hover:bg-[#C9A45C]/30 text-[#7A5C24] dark:text-[#F4DDA8] text-xs font-semibold tabular-nums"
                 >
-                  صلّيت عليه ﷺ ({salawat.dailyCount.toLocaleString('ar-EG')})
+                  صلّيت وذكرت ({salawat.dailyCount.toLocaleString('ar-EG')})
                 </button>
                 <button
                   type="button"
                   onClick={() => void triggerTestSalawat()}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:border-[#144535]"
                 >
                   <Volume2 className="w-3.5 h-3.5" />
-                  تجربة
+                  جرّب الصوت الآن
                 </button>
               </div>
             </div>
