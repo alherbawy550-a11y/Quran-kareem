@@ -1,30 +1,44 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  Bookmark,
+  BookmarkCheck,
   Check,
   CheckCircle2,
   Copy,
   ExternalLink,
   Globe,
+  ImagePlus,
   Loader2,
+  Maximize2,
+  Minimize2,
   Mic,
+  Minus,
+  Plus,
   RotateCcw,
-  SearchCheck,
   Send,
+  Share2,
   ShieldAlert,
-  Sparkles,
   Square,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { ActiveTab, KhutbahWebSource } from '../types/app';
+import { useAudio } from '../contexts/AudioContext';
 import {
+  base64AudioToBlobUrl,
   blobToBase64,
   getBestAudioMimeType,
   getMicErrorMessage,
   postKhutbahApi,
+  prepareAttachmentFiles,
 } from '../lib/khutbahMedia';
 import { sanitizeHttpsUrl } from '../lib/security';
+
+export type AssistantMode = 'ask' | 'verify' | 'ayah_study';
+type DrawerTab = AssistantMode | 'saved';
 
 interface SmartAssistantResult {
   answer: string;
@@ -43,10 +57,22 @@ interface SmartAssistantResult {
 interface AssistantMessage {
   id: string;
   role: 'user' | 'assistant';
-  mode: 'ask' | 'verify';
+  mode: AssistantMode;
   text: string;
+  imagePreview?: string;
   result?: SmartAssistantResult;
   createdAtMs: number;
+}
+
+interface SavedAnswer {
+  id: string;
+  question: string;
+  mode: AssistantMode;
+  answer: string;
+  verificationLabel: string;
+  verificationStatus: SmartAssistantResult['verificationStatus'];
+  sourcesMentioned: string[];
+  savedAtMs: number;
 }
 
 interface SmartAssistantWidgetProps {
@@ -58,7 +84,7 @@ const CONTEXT_LABELS: Partial<Record<ActiveTab, string>> = {
   mushaf: 'المصحف الشريف',
   recitations: 'التلاوات الصوتية',
   seasons: 'المواسم المباركة',
-  khutbah: 'مُعدّ الخطب الذكي',
+  khutbah: 'مُعدّ الخطب',
   lessons: 'الدروس وموسوعة التجويد',
   videos: 'الفيديوهات',
   library: 'المكتبة والكتب',
@@ -69,102 +95,327 @@ const CONTEXT_LABELS: Partial<Record<ActiveTab, string>> = {
   account: 'حسابي',
 };
 
-const QUICK_PROMPTS: Record<'ask' | 'verify', string[]> = {
+const MODE_LABELS: Record<AssistantMode, string> = {
+  ask: 'سؤال',
+  verify: 'تحقّق',
+  ayah_study: 'تحليل آية',
+};
+
+const QUICK_PROMPTS: Record<AssistantMode, string[]> = {
   ask: [
-    'اشرح لي الفرق بين الإخفاء الحقيقي والإظهار الحلقي بأمثلة',
-    'ما هو فضل قراءة سورة الملك قبل النوم؟',
-    'ما شروط سجود السهو في الصلاة؟',
-    'كيف أبدأ ختمة قرآن منتظمة في 30 يوماً؟',
+    'ما الفرق بين الإخفاء الحقيقي والإظهار الحلقي بأمثلة من المصحف؟',
+    'ما شروط سجود السهو ومتى يكون قبل السلام أو بعده؟',
+    'ضع لي خطة هادئة لختم القرآن الكريم في 30 يوماً',
+    'ما فضل قراءة سورة الملك قبل النوم؟',
   ],
   verify: [
-    'تحقق من حديث: اللهم بارك لنا في رجب وشعبان وبلغنا رمضان',
-    'تحقق من صحة حديث: من قرأ سورة الكهف يوم الجمعة أضاء له من النور',
-    'تحقق من حديث: صوموا تصحوا',
-    'تحقق من: هل غسل الأسنان بالمعجون يُفطّر الصائم؟',
+    'اللهم بارك لنا في رجب وشعبان وبلغنا رمضان',
+    'من قرأ سورة الكهف يوم الجمعة أضاء له من النور ما بين الجمعتين',
+    'صوموا تصحوا',
+    'هل استخدام معجون الأسنان يُفطّر الصائم؟',
+  ],
+  ayah_study: [
+    '﴿ إِنَّ مَعَ الْعُسْرِ يُسْرًا ﴾ — الشرح: 6',
+    '﴿ وَمَن يَتَّقِ اللَّهَ يَجْعَل لَّهُ مَخْرَجًا ﴾ — الطلاق: 2',
+    '﴿ أَلَا بِذِكْرِ اللَّهِ تَطْمَئِنُّ الْقُلُوبُ ﴾ — الرعد: 28',
+    '﴿ وَقُل رَّبِّ زِدْنِي عِلْمًا ﴾ — طه: 114',
   ],
 };
 
-const STATUS_STYLES: Record<SmartAssistantResult['verificationStatus'], string> = {
-  verified_high:
-    'border-[#144535]/30 bg-[#EFF6F2] text-[#144535] dark:border-[#2E7D63]/50 dark:bg-[#11241C] dark:text-[#8FD1C1]',
-  verified_medium:
-    'border-[#2E6B5E]/30 bg-[#F0F7F5] text-[#1E5649] dark:border-[#3A7D6F]/50 dark:bg-[#132420] dark:text-[#98D2C3]',
-  needs_review:
-    'border-[#C9A45C]/55 bg-[#FBF6EA] text-[#7A5C24] dark:border-[#8A6A2F]/60 dark:bg-[#1D1910] dark:text-[#E4C98B]',
-  caution_weak:
-    'border-red-300 bg-red-50 text-red-800 dark:border-red-900/70 dark:bg-red-950/40 dark:text-red-200',
+const STATUS_TEXT_CLASS: Record<SmartAssistantResult['verificationStatus'], string> = {
+  verified_high: 'text-[#144535] dark:text-[#84C9AF]',
+  verified_medium: 'text-[#1F5A4C] dark:text-[#8FD1C1]',
+  needs_review: 'text-[#8A6A2F] dark:text-[#E4C98B]',
+  caution_weak: 'text-[#9F2D20] dark:text-[#F29B92]',
 };
 
-const HISTORY_STORAGE_KEY = 'mishkat_smart_assistant_v1';
+const HISTORY_STORAGE_KEY = 'mishkat_smart_assistant_v2';
+const SAVED_STORAGE_KEY = 'mishkat_saved_assistant_v1';
+const FONT_STORAGE_KEY = 'mishkat_assistant_font_v1';
 
 function loadSavedMessages(): AssistantMessage[] {
   try {
     const raw = sessionStorage.getItem(HISTORY_STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as AssistantMessage[]).slice(-20) : [];
+    return Array.isArray(parsed) ? (parsed as AssistantMessage[]).slice(-24) : [];
   } catch {
     return [];
   }
 }
 
+function loadSavedAnswers(): SavedAnswer[] {
+  try {
+    const raw = localStorage.getItem(SAVED_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as SavedAnswer[]).slice(0, 60) : [];
+  } catch {
+    return [];
+  }
+}
+
+function loadFontSize(): number {
+  try {
+    const n = Number(localStorage.getItem(FONT_STORAGE_KEY));
+    if (Number.isFinite(n) && n >= 12 && n <= 19) return n;
+  } catch {
+    // ignore
+  }
+  return 13.5;
+}
+
+function formatTimeShort(ts: number): string {
+  try {
+    return new Date(ts).toLocaleTimeString('ar-EG', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+/** Custom Islamic geometric emblem: 8-point octagonal seal framing a serene Mishkat lantern */
+const MishkatEmblemIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
+  <svg
+    viewBox="0 0 32 32"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+    aria-hidden="true"
+  >
+    {/* Subtle octagonal frame */}
+    <rect
+      x="6"
+      y="6"
+      width="20"
+      height="20"
+      rx="2.5"
+      stroke="currentColor"
+      strokeWidth="1.25"
+      strokeOpacity="0.65"
+    />
+    <rect
+      x="6"
+      y="6"
+      width="20"
+      height="20"
+      rx="2.5"
+      transform="rotate(45 16 16)"
+      stroke="currentColor"
+      strokeWidth="1.25"
+      strokeOpacity="0.65"
+    />
+    {/* Central lantern silhouette */}
+    <path
+      d="M16 9.2V11.2M13.5 11.2H18.5M14 11.2C12.3 13 11.7 15.2 12.2 17.6C12.6 19.3 14.1 20.6 16 20.6C17.9 20.6 19.4 19.3 19.8 17.6C20.3 15.2 19.7 13 18 11.2M13.4 20.6H18.6M14.4 22.4H17.6"
+      stroke="currentColor"
+      strokeWidth="1.45"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    {/* Soft flame core */}
+    <path
+      d="M16 13.7C15 15 14.8 16.4 15.4 17.2C15.7 17.6 16.3 17.6 16.6 17.2C17.2 16.4 17 15 16 13.7Z"
+      fill="currentColor"
+    />
+  </svg>
+);
+
 export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ activeTab }) => {
+  const { currentTrack } = useAudio();
+  const hasAudioBar = Boolean(currentTrack);
+
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState<'ask' | 'verify'>('ask');
-  const [useSearch, setUseSearch] = useState(true);
+  const [expanded, setExpanded] = useState(false);
+  const [tab, setTab] = useState<DrawerTab>('ask');
+  const [useSearch, setUseSearch] = useState(false);
   const [input, setInput] = useState('');
+  const [fontSize, setFontSize] = useState<number>(loadFontSize);
   const [messages, setMessages] = useState<AssistantMessage[]>(loadSavedMessages);
+  const [savedAnswers, setSavedAnswers] = useState<SavedAnswer[]>(loadSavedAnswers);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  // Image attachment state
+  const [imageDraft, setImageDraft] = useState<{
+    name: string;
+    mimeType: string;
+    dataBase64: string;
+    previewUrl: string;
+  } | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Voice recording (STT) state
   const [recording, setRecording] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-  const endRef = useRef<HTMLDivElement | null>(null);
 
+  // Voice reading (TTS) state
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [ttsLoadingId, setTtsLoadingId] = useState<string | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+
+  const endRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const activeMode: AssistantMode = tab === 'saved' ? 'ask' : tab;
+
+  // Persist messages, bookmarks & font preference
   useEffect(() => {
     try {
-      sessionStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(messages.slice(-20)));
+      // Strip base64 preview images before saving to sessionStorage to respect storage limits
+      const lightMessages = messages.slice(-24).map(({ imagePreview: _img, ...rest }) => rest);
+      sessionStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(lightMessages));
     } catch {
       // ignore
     }
   }, [messages]);
 
   useEffect(() => {
-    if (open) {
-      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    try {
+      localStorage.setItem(SAVED_STORAGE_KEY, JSON.stringify(savedAnswers.slice(0, 60)));
+    } catch {
+      // ignore
     }
-  }, [open, messages.length, loading]);
+  }, [savedAnswers]);
 
-  const handleSendRef = useRef<(overrideText?: string, overrideMode?: 'ask' | 'verify') => Promise<void>>(
-    async () => {}
-  );
+  useEffect(() => {
+    try {
+      localStorage.setItem(FONT_STORAGE_KEY, String(fontSize));
+    } catch {
+      // ignore
+    }
+  }, [fontSize]);
 
-  const handleSend = async (overrideText?: string, overrideMode?: 'ask' | 'verify') => {
+  // Keyboard shortcuts: Ctrl/Cmd+K toggles assistant, Esc closes
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setOpen((prev) => !prev);
+      } else if (e.key === 'Escape' && open) {
+        setOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
+
+  // Scroll & focus on open
+  useEffect(() => {
+    if (open && tab !== 'saved') {
+      endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      window.setTimeout(() => inputRef.current?.focus(), 80);
+    }
+  }, [open, tab, messages.length, loading]);
+
+  // Clean up TTS audio on unmount
+  useEffect(() => {
+    return () => {
+      audioRef.current?.pause();
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    };
+  }, []);
+
+  const stopSpeaking = () => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current.currentTime = 0;
+      audioRef.current = null;
+    }
+    if (audioUrlRef.current) {
+      URL.revokeObjectURL(audioUrlRef.current);
+      audioUrlRef.current = null;
+    }
+    setSpeakingId(null);
+  };
+
+  const handleToggleSpeak = async (msg: AssistantMessage) => {
+    if (speakingId === msg.id) {
+      stopSpeaking();
+      return;
+    }
+    if (ttsLoadingId) return;
+    stopSpeaking();
+    setError(null);
+    setTtsLoadingId(msg.id);
+    try {
+      const res = await postKhutbahApi<{ audioBase64?: string; mimeType?: string }>(
+        '/api/khutbah/speak',
+        {
+          text: msg.text.slice(0, 1200),
+          voice: 'Charon',
+          style: 'قارئ عربي فصيح بصوت دافئ هادئ واضح المخارج',
+        }
+      );
+      if (!res.ok || !res.data?.audioBase64) {
+        setError(res.error || 'تعذّر قراءة الإجابة صوتياً الآن.');
+        return;
+      }
+      const url = base64AudioToBlobUrl(res.data.audioBase64, res.data.mimeType || 'audio/wav');
+      audioUrlRef.current = url;
+      const audio = new Audio(url);
+      audioRef.current = audio;
+      audio.onended = () => stopSpeaking();
+      audio.onerror = () => {
+        stopSpeaking();
+        setError('تعذّر تشغيل الصوت.');
+      };
+      setSpeakingId(msg.id);
+      await audio.play();
+    } catch {
+      stopSpeaking();
+      setError('تعذّر الاتصال بخدمة القراءة الصوتية.');
+    } finally {
+      setTtsLoadingId(null);
+    }
+  };
+
+  const handleSendRef = useRef<
+    (overrideText?: string, overrideMode?: AssistantMode, overrideSearch?: boolean) => Promise<void>
+  >(async () => {});
+
+  const handleSend = async (
+    overrideText?: string,
+    overrideMode?: AssistantMode,
+    overrideSearch?: boolean
+  ) => {
+    const effectiveMode = overrideMode ?? activeMode;
     const text = (overrideText ?? input).trim();
-    const effectiveMode = overrideMode ?? mode;
-    if (text.length < 3 || loading) return;
+    const attached = overrideText ? null : imageDraft;
+    if ((text.length < 2 && !attached) || loading) return;
 
     setError(null);
+    if (tab === 'saved') setTab(effectiveMode);
+
     const userMsg: AssistantMessage = {
       id: `u_${Date.now()}`,
       role: 'user',
       mode: effectiveMode,
-      text,
+      text: text || 'افحص الصورة المرفقة واشرح مضمونها بأمانة علمية.',
+      imagePreview: attached?.previewUrl,
       createdAtMs: Date.now(),
     };
+
     const nextHistory = [...messages, userMsg];
     setMessages(nextHistory);
-    if (!overrideText) setInput('');
+    if (!overrideText) {
+      setInput('');
+      setImageDraft(null);
+    }
     setLoading(true);
 
     try {
       const res = await postKhutbahApi<{ result?: SmartAssistantResult }>('/api/khutbah/assistant', {
         question: text,
         mode: effectiveMode,
-        useSearchGrounding: effectiveMode === 'verify' ? true : useSearch,
+        useSearchGrounding: overrideSearch ?? useSearch,
         pageContext: CONTEXT_LABELS[activeTab] || 'مشكاة',
+        attachment: attached
+          ? { mimeType: attached.mimeType, dataBase64: attached.dataBase64 }
+          : undefined,
         history: nextHistory.slice(-6).map((m) => ({
           role: m.role,
           text: m.text,
@@ -172,7 +423,7 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
       });
 
       if (!res.ok || !res.data?.result) {
-        setError(res.error || 'تعذّر الحصول على إجابة حالياً. حاول مرة أخرى.');
+        setError(res.error || 'تعذّر الحصول على إجابة حالياً. حاول مجدداً.');
         return;
       }
 
@@ -188,7 +439,7 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
         },
       ]);
     } catch {
-      setError('تعذّر الاتصال بالمساعد الذكي. تحقق من الاتصال وحاول مجدداً.');
+      setError('تعذّر الاتصال بالخادم. تحقق من اتصالك وأعد المحاولة.');
     } finally {
       setLoading(false);
     }
@@ -196,19 +447,45 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
 
   handleSendRef.current = handleSend;
 
+  // Listen to external triggers from Lessons, Tajweed Encyclopedia & Mushaf
   useEffect(() => {
     const onExternalOpen = (e: Event) => {
-      const detail = (e as CustomEvent<{ question?: string; mode?: 'ask' | 'verify' }>).detail;
+      const detail = (e as CustomEvent<{ question?: string; mode?: AssistantMode }>).detail;
       setOpen(true);
-      if (detail?.mode) setMode(detail.mode);
+      const nextMode: AssistantMode =
+        detail?.mode === 'verify' || detail?.mode === 'ayah_study' ? detail.mode : 'ask';
+      setTab(nextMode);
       if (detail?.question) {
         setInput(detail.question);
-        void handleSendRef.current(detail.question, detail.mode || 'ask');
+        void handleSendRef.current(detail.question, nextMode);
       }
     };
     window.addEventListener('mishkat-open-assistant', onExternalOpen);
     return () => window.removeEventListener('mishkat-open-assistant', onExternalOpen);
   }, []);
+
+  const handleImagePick = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setError(null);
+    const file = files[0];
+    if (!file.type.startsWith('image/')) {
+      setError('يمكن إرفاق صور فقط (JPG / PNG / WebP) لتحليلها.');
+      return;
+    }
+    const prepared = await prepareAttachmentFiles(files, 0);
+    const item = prepared.items[0];
+    if (prepared.error || !item || !item.dataBase64 || !item.previewUrl) {
+      setError(prepared.error || 'تعذّر تجهيز الصورة.');
+      return;
+    }
+    setImageDraft({
+      name: item.name,
+      mimeType: item.mimeType,
+      dataBase64: item.dataBase64,
+      previewUrl: item.previewUrl,
+    });
+    if (fileInputRef.current) fileInputRef.current.value = '';
+  };
 
   const handleToggleVoice = async () => {
     setError(null);
@@ -218,7 +495,7 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError('متصفحك لا يدعم تسجيل الصوت. اكتب سؤالك مباشرة.');
+      setError('المتصفح لا يدعم تسجيل الصوت مباشرة.');
       return;
     }
     try {
@@ -261,12 +538,10 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
     }
   };
 
-  const handleCopy = async (id: string, msg: AssistantMessage) => {
-    const srcLines = msg.result?.sourcesMentioned?.length
-      ? `\n\nالمصادر:\n- ${msg.result.sourcesMentioned.join('\n- ')}`
-      : '';
+  const handleCopy = async (id: string, text: string, sources?: string[]) => {
+    const srcLines = sources?.length ? `\n\nالمصادر:\n- ${sources.join('\n- ')}` : '';
     try {
-      await navigator.clipboard.writeText(`${msg.text}${srcLines}`);
+      await navigator.clipboard.writeText(`${text}${srcLines}`);
       setCopiedId(id);
       window.setTimeout(() => setCopiedId(null), 1600);
     } catch {
@@ -274,141 +549,315 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
     }
   };
 
+  const findPrecedingQuestion = (idx: number): string => {
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i]?.role === 'user') return messages[i].text;
+    }
+    return 'سؤال في منصة مشكاة';
+  };
+
+  const isAnswerSaved = (msgId: string) => savedAnswers.some((s) => s.id === msgId);
+
+  const handleToggleSave = (msg: AssistantMessage, idx: number) => {
+    if (!msg.result) return;
+    if (isAnswerSaved(msg.id)) {
+      setSavedAnswers((prev) => prev.filter((s) => s.id !== msg.id));
+      return;
+    }
+    const item: SavedAnswer = {
+      id: msg.id,
+      question: findPrecedingQuestion(idx),
+      mode: msg.mode,
+      answer: msg.text,
+      verificationLabel: msg.result.verificationLabel,
+      verificationStatus: msg.result.verificationStatus,
+      sourcesMentioned: msg.result.sourcesMentioned,
+      savedAtMs: Date.now(),
+    };
+    setSavedAnswers((prev) => [item, ...prev].slice(0, 60));
+  };
+
+  const handleShareWhatsApp = (text: string, sources?: string[]) => {
+    const srcBlock = sources?.length ? `\n\nالمصادر: ${sources.join(' · ')}` : '';
+    const full = `${text.slice(0, 1200)}${srcBlock}\n\n— عبر منصة مشكاة للقرآن الكريم`;
+    const url = `https://wa.me/?text=${encodeURIComponent(full)}`;
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  };
+
   return (
     <>
-      {/* Floating Launcher Icon (Bottom-Left in RTL, above persistent audio bar) */}
+      {/* Bespoke Floating Mishkat Seal Launcher — calm, octagonal emblem, zero clutter */}
       {!open && (
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          aria-label="افتح المساعد الذكي والتحقق من الإجابات"
-          title="المساعد الذكي والتحقق من الإجابات"
-          className="fixed bottom-24 left-4 sm:left-6 z-40 group inline-flex items-center gap-2 h-13 px-4 rounded-full bg-gradient-to-l from-[#144535] to-[#0D2F23] dark:from-[#C9A45C] dark:to-[#B58F46] text-white dark:text-[#0D2119] shadow-xl border border-[#C9A45C]/60 dark:border-[#E4C98B]/60 hover:scale-[1.03] active:scale-[0.98] transition-transform"
+        <div
+          className={`fixed left-4 sm:left-6 z-40 flex items-center gap-2.5 group transition-transform duration-200 ${
+            hasAudioBar ? 'bottom-24' : 'bottom-5 sm:bottom-6'
+          }`}
         >
-          <Sparkles className="w-5 h-5 shrink-0 text-[#E4C98B] dark:text-[#0D2119]" />
-          <span className="text-xs font-bold whitespace-nowrap hidden sm:inline">
-            المساعد الذكي
+          <button
+            type="button"
+            onClick={() => setOpen(true)}
+            aria-label="افتح مساعد مشكاة الذكي والتحقق من الإجابات"
+            className="w-13 h-13 sm:w-14 sm:h-14 rounded-2xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#192822] dark:hover:bg-[#1F312A] text-[#E8CE96] border border-[#C9A45C]/65 dark:border-[#C9A45C]/70 shadow-[0_10px_28px_-8px_rgba(12,35,27,0.5)] flex items-center justify-center transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FBF9F4] dark:focus-visible:ring-offset-[#101714]"
+          >
+            <MishkatEmblemIcon className="w-7 h-7 transition-transform duration-200 group-hover:scale-105" />
+          </button>
+
+          {/* Quiet hover-only label on desktop (never permanently obstructing content) */}
+          <span
+            aria-hidden="true"
+            className="hidden sm:inline-block pointer-events-none opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 px-3 py-1.5 rounded-lg bg-[#144535] dark:bg-[#192822] text-[#FBF9F4] dark:text-[#E8CE96] border border-[#C9A45C]/40 text-[11px] font-medium whitespace-nowrap shadow-md"
+          >
+            اسأل مشكاة
+            <span className="text-white/60 dark:text-[#A9B1A9] mr-1.5 font-normal">Ctrl+K</span>
           </span>
-        </button>
+        </div>
       )}
 
-      {/* Assistant Drawer */}
+      {/* Editorial Assistant Drawer */}
       {open && (
         <div
           role="dialog"
-          aria-label="مساعد مشكاة الذكي والتحقق من الإجابات"
-          className="fixed bottom-4 left-3 right-3 sm:left-6 sm:right-auto sm:bottom-6 z-50 sm:w-[440px] h-[min(82vh,650px)] flex flex-col rounded-2xl border border-[#C9A45C]/60 bg-[#FEFDF9] dark:bg-[#121B17] shadow-2xl overflow-hidden"
+          aria-modal="false"
+          aria-label="مساعد مشكاة — السؤال والتحقق وتحليل الآيات"
+          className={`fixed z-50 flex flex-col rounded-2xl border border-[#D8D0C1] dark:border-[#2C3D35] bg-[#FBF9F4] dark:bg-[#111915] shadow-[0_24px_64px_-16px_rgba(10,26,20,0.45)] overflow-hidden transition-[width,height] duration-200 ${
+            expanded
+              ? 'inset-3 sm:inset-auto sm:bottom-6 sm:left-6 sm:w-[min(92vw,760px)] sm:h-[min(86vh,780px)]'
+              : `left-3 right-3 sm:left-6 sm:right-auto sm:w-[440px] h-[min(80vh,650px)] ${
+                  hasAudioBar ? 'bottom-24' : 'bottom-4 sm:bottom-6'
+                }`
+          }`}
         >
-          {/* Header */}
-          <div className="px-4 py-3.5 bg-gradient-to-l from-[#144535] to-[#0D2F23] text-white flex items-center justify-between gap-2">
+          {/* Header — quiet archival emerald bar */}
+          <div className="px-4 py-3 bg-[#144535] dark:bg-[#16231D] text-[#FBF9F4] border-b border-[#C9A45C]/30 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#C9A45C]/20 border border-[#C9A45C]/50 flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4 text-[#E4C98B]" />
+              <div className="w-8 h-8 rounded-xl border border-[#C9A45C]/45 bg-[#0E3327] dark:bg-[#101A15] flex items-center justify-center text-[#E8CE96] shrink-0">
+                <MishkatEmblemIcon className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="font-serif-ar text-lg font-bold leading-none truncate">
-                  مساعد مشكاة الذكي
+                <h2 className="font-serif-ar text-lg font-bold leading-tight truncate text-white">
+                  مساعد مشكاة
                 </h2>
-                <p className="text-[10px] text-white/75 mt-1 truncate">
-                  إجابات موثّقة · تحقق من الآيات والأحاديث والمصادر
+                <p className="text-[10.5px] text-white/75 truncate">
+                  {CONTEXT_LABELS[activeTab] || 'مشكاة'} · سؤال وتحقق وتحليل آيات
                 </p>
               </div>
             </div>
-            <div className="flex items-center gap-1 shrink-0">
-              {messages.length > 0 && (
+
+            <div className="flex items-center gap-0.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.max(12, s - 1))}
+                title="تصغير الخط"
+                aria-label="تصغير خط الإجابات"
+                className="w-7 h-7 rounded-lg text-white/75 hover:bg-white/10 hover:text-white flex items-center justify-center"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setFontSize((s) => Math.min(19, s + 1))}
+                title="تكبير الخط"
+                aria-label="تكبير خط الإجابات"
+                className="w-7 h-7 rounded-lg text-white/75 hover:bg-white/10 hover:text-white flex items-center justify-center"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                title={expanded ? 'تصغير النافذة' : 'توسيع النافذة'}
+                aria-label={expanded ? 'تصغير نافذة المساعد' : 'توسيع نافذة المساعد'}
+                className="hidden sm:flex w-7 h-7 rounded-lg text-white/75 hover:bg-white/10 hover:text-white items-center justify-center"
+              >
+                {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+              </button>
+              {messages.length > 0 && tab !== 'saved' && (
                 <button
                   type="button"
                   onClick={() => {
+                    stopSpeaking();
                     setMessages([]);
                     setError(null);
                   }}
                   title="مسح المحادثة"
                   aria-label="مسح المحادثة"
-                  className="p-2 rounded-lg text-white/75 hover:bg-white/10 hover:text-white"
+                  className="w-7 h-7 rounded-lg text-white/75 hover:bg-white/10 hover:text-white flex items-center justify-center"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-3.5 h-3.5" />
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setOpen(false)}
-                aria-label="إغلاق المساعد الذكي"
-                className="p-2 rounded-lg text-white/80 hover:bg-white/10 hover:text-white"
+                onClick={() => {
+                  stopSpeaking();
+                  setOpen(false);
+                }}
+                aria-label="إغلاق المساعد"
+                className="w-7 h-7 rounded-lg text-white/80 hover:bg-white/10 hover:text-white flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
           </div>
 
-          {/* Mode Tabs */}
-          <div className="px-3 py-2.5 bg-[#FAF7F0] dark:bg-[#0F1713] border-b border-[#E5DFD3] dark:border-[#24322B] flex items-center justify-between gap-2">
-            <div className="inline-flex p-0.5 rounded-lg bg-[#EAE3D5] dark:bg-[#1B2621]">
-              <button
-                type="button"
-                onClick={() => setMode('ask')}
-                className={`px-3 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                  mode === 'ask'
-                    ? 'bg-white dark:bg-[#144535] text-[#144535] dark:text-white shadow-sm'
-                    : 'text-[#5C615B] dark:text-[#A9B1A9]'
-                }`}
-              >
-                سؤال وإجابة
-              </button>
-              <button
-                type="button"
-                onClick={() => setMode('verify')}
-                className={`inline-flex items-center gap-1 px-3 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                  mode === 'verify'
-                    ? 'bg-[#C9A45C] text-[#0D2119] shadow-sm'
-                    : 'text-[#5C615B] dark:text-[#A9B1A9]'
-                }`}
-              >
-                <SearchCheck className="w-3 h-3" />
-                تحقّق من صحة إجابة
-              </button>
+          {/* Clean Segmented Tabs + Search Toggle */}
+          <div className="px-3 py-2 bg-[#F3EFE6] dark:bg-[#0E1512] border-b border-[#E5DFD3] dark:border-[#24322B] flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1 min-w-0 overflow-x-auto">
+              {(
+                [
+                  { id: 'ask', label: 'سؤال' },
+                  { id: 'verify', label: 'تحقّق' },
+                  { id: 'ayah_study', label: 'تحليل آية' },
+                  {
+                    id: 'saved',
+                    label: savedAnswers.length > 0 ? `المحفوظات (${savedAnswers.length})` : 'المحفوظات',
+                  },
+                ] as { id: DrawerTab; label: string }[]
+              ).map((item) => {
+                const active = tab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setTab(item.id);
+                      setError(null);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors tabular-nums ${
+                      active
+                        ? 'bg-[#FFFFFF] dark:bg-[#1E2C25] text-[#144535] dark:text-[#E8CE96] shadow-xs border border-[#DED7C7] dark:border-[#32463C]'
+                        : 'text-[#5C615B] dark:text-[#9CA79F] hover:text-[#1B1E1C] dark:hover:text-[#F2EFE9]'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                );
+              })}
             </div>
 
-            {mode === 'ask' && (
-              <label className="inline-flex items-center gap-1.5 text-[10px] text-[#5C615B] dark:text-[#A9B1A9] cursor-pointer whitespace-nowrap">
-                <input
-                  type="checkbox"
-                  checked={useSearch}
-                  onChange={(e) => setUseSearch(e.target.checked)}
-                  className="accent-[#144535]"
-                />
-                توثيق بالبحث
-              </label>
+            {tab !== 'saved' && (
+              <button
+                type="button"
+                onClick={() => setUseSearch((v) => !v)}
+                title="تفعيل البحث المباشر في الويب (قد يكون أبطأ قليلاً)"
+                className={`inline-flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-medium whitespace-nowrap shrink-0 transition-colors ${
+                  useSearch
+                    ? 'bg-[#144535] text-white dark:bg-[#C9A45C] dark:text-[#101714]'
+                    : 'text-[#5C615B] dark:text-[#9CA79F] hover:bg-[#E7E1D4] dark:hover:bg-[#1C2822]'
+                }`}
+              >
+                <Globe className="w-3 h-3" />
+                بحث حي
+              </button>
             )}
           </div>
 
-          {/* Messages */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#FBF9F4] dark:bg-[#101814]">
-            {messages.length === 0 ? (
-              <div className="space-y-4 py-2">
-                <div className="rounded-xl border border-[#E5DFD3] dark:border-[#24322B] bg-white dark:bg-[#17211C] p-3.5 text-xs text-[#454A45] dark:text-[#C7CEC7] leading-relaxed space-y-1.5">
-                  <p className="font-bold text-[#144535] dark:text-[#E4C98B]">
-                    {mode === 'verify'
-                      ? 'وضع التحقق وتدقيق الإجابات والأحاديث'
-                      : 'كيف يمكنني مساعدتك اليوم؟'}
+          {/* Body */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+            {tab === 'saved' ? (
+              savedAnswers.length === 0 ? (
+                <div className="py-12 text-center space-y-2">
+                  <Bookmark className="w-7 h-7 mx-auto text-[#B7B0A1] dark:text-[#4C5C54]" />
+                  <p className="text-sm font-semibold text-[#1B1E1C] dark:text-[#F2EFE9]">
+                    لا توجد إجابات محفوظة بعد
                   </p>
-                  <p>
-                    {mode === 'verify'
-                      ? 'ألصق أي حديث أو آية أو إجابة دينية منتشرة وسأفحص صحتها وتخريجها بالبحث الحي في المصادر الموثوقة مع بيان البديل الصحيح عند الضعف.'
-                      : 'اسأل في القرآن والتفسير وأحكام التجويد والفقه الميسر والسيرة، أو بدّل إلى تبويب «تحقّق من صحة إجابة» للتدقيق العلمي.'}
+                  <p className="text-xs text-[#5C615B] dark:text-[#9CA79F] max-w-xs mx-auto leading-relaxed">
+                    اضغط زر «حفظ» أسفل أي إجابة أو تحقق علمي لتعود إليه بسرعة في أي وقت.
+                  </p>
+                </div>
+              ) : (
+                <div className="divide-y divide-[#E5DFD3] dark:divide-[#24322B]">
+                  {savedAnswers.map((item) => (
+                    <article key={item.id} className="py-4 first:pt-0 space-y-2">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="space-y-0.5 min-w-0">
+                          <div className="text-[11px] text-[#8A6A2F] dark:text-[#C9A45C] flex items-center gap-1.5">
+                            <span>{MODE_LABELS[item.mode]}</span>
+                            <span aria-hidden="true">·</span>
+                            <span>{item.verificationLabel}</span>
+                          </div>
+                          <h3 className="text-xs font-semibold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug">
+                            {item.question}
+                          </h3>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setSavedAnswers((prev) => prev.filter((s) => s.id !== item.id))}
+                          aria-label="حذف من المحفوظات"
+                          className="p-1.5 rounded-lg text-[#5C615B] hover:text-[#9F2D20] shrink-0"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <p
+                        className="whitespace-pre-line text-[#2D332F] dark:text-[#E2DFD7] leading-[1.85]"
+                        style={{ fontSize: `${fontSize}px` }}
+                      >
+                        {item.answer}
+                      </p>
+                      {item.sourcesMentioned.length > 0 && (
+                        <p className="text-[11px] text-[#5C615B] dark:text-[#9CA79F]">
+                          المصادر: {item.sourcesMentioned.join(' · ')}
+                        </p>
+                      )}
+                      <div className="flex items-center gap-4 pt-1 text-[11px] text-[#5C615B] dark:text-[#9CA79F]">
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(item.id, item.answer, item.sourcesMentioned)}
+                          className="inline-flex items-center gap-1 hover:text-[#144535] dark:hover:text-[#E8CE96]"
+                        >
+                          {copiedId === item.id ? <Check className="w-3 h-3" /> : <Copy className="w-3 h-3" />}
+                          {copiedId === item.id ? 'تم النسخ' : 'نسخ'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleShareWhatsApp(item.answer, item.sourcesMentioned)}
+                          className="inline-flex items-center gap-1 hover:text-[#144535] dark:hover:text-[#E8CE96]"
+                        >
+                          <Share2 className="w-3 h-3" />
+                          مشاركة واتساب
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              )
+            ) : messages.length === 0 ? (
+              <div className="space-y-5 py-2">
+                <div className="space-y-1.5 border-b border-[#E5DFD3] dark:border-[#24322B] pb-4">
+                  <h3 className="font-serif-ar text-xl font-bold text-[#144535] dark:text-[#E8CE96]">
+                    {activeMode === 'verify'
+                      ? 'تحقّق من صحة الحديث أو المعلومة'
+                      : activeMode === 'ayah_study'
+                      ? 'تحليل وتفسير وتجويد الآية'
+                      : 'بماذا أساعدك اليوم؟'}
+                  </h3>
+                  <p className="text-xs leading-[1.85] text-[#5C615B] dark:text-[#A9B1A9]">
+                    {activeMode === 'verify'
+                      ? 'ألصق حديثاً أو إجابة منتشرة أو ارفع صورة لها لبيان الدرجة العلمية والمصدر والبديل الصحيح إن كانت ضعيفة.'
+                      : activeMode === 'ayah_study'
+                      ? 'اكتب أي آية قرآنية أو اضغط «تحليل الآية» داخل المصحف للحصول على التفسير الميسر وأحكام التجويد ولطيفة بيانية.'
+                      : 'إجابات سريعة وموثّقة في القرآن والتفسير والتجويد والفقه الميسر والسيرة، مع دعم الصوت والصور.'}
                   </p>
                 </div>
 
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-medium text-[#5C615B] dark:text-[#A9B1A9]">
-                    اقتراحات سريعة:
+                <div className="space-y-2">
+                  <p className="text-[11px] font-medium text-[#5C615B] dark:text-[#9CA79F]">
+                    أمثلة جاهزة للبدء
                   </p>
-                  <div className="grid grid-cols-1 gap-1.5">
-                    {QUICK_PROMPTS[mode].map((prompt) => (
+                  <div className="divide-y divide-[#E5DFD3] dark:divide-[#24322B] border-y border-[#E5DFD3] dark:border-[#24322B]">
+                    {QUICK_PROMPTS[activeMode].map((prompt) => (
                       <button
                         key={prompt}
                         type="button"
-                        onClick={() => void handleSend(prompt, mode)}
-                        className="text-right px-3 py-2 rounded-xl border border-[#E5DFD3] dark:border-[#26352E] bg-white dark:bg-[#17211C] hover:border-[#144535] dark:hover:border-[#C9A45C] text-[11px] text-[#1B1E1C] dark:text-[#E8E4DC] transition-colors"
+                        onClick={() => void handleSend(prompt, activeMode)}
+                        className="w-full text-right py-2.5 px-1 text-xs text-[#1B1E1C] dark:text-[#E8E4DC] hover:text-[#144535] dark:hover:text-[#E8CE96] transition-colors leading-relaxed"
                       >
                         {prompt}
                       </button>
@@ -417,68 +866,96 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
                 </div>
               </div>
             ) : (
-              messages.map((msg) => {
-                if (msg.role === 'user') {
-                  return (
-                    <div key={msg.id} className="flex justify-start">
-                      <div className="max-w-[88%] rounded-2xl rounded-tr-sm bg-[#144535] dark:bg-[#2E7D63] text-white px-3.5 py-2.5 text-xs leading-relaxed space-y-1">
-                        {msg.mode === 'verify' && (
-                          <span className="inline-flex items-center gap-1 text-[10px] text-[#E4C98B] font-medium">
-                            <SearchCheck className="w-3 h-3" />
-                            طلب تحقق
-                          </span>
-                        )}
-                        <p className="whitespace-pre-line">{msg.text}</p>
+              <div className="space-y-5">
+                {messages.map((msg, idx) => {
+                  if (msg.role === 'user') {
+                    return (
+                      <div key={msg.id} className="flex justify-start">
+                        <div className="max-w-[88%] space-y-1.5">
+                          <div className="text-[10.5px] text-[#5C615B] dark:text-[#9CA79F] flex items-center gap-1.5 px-1">
+                            <span>{MODE_LABELS[msg.mode]}</span>
+                            <span aria-hidden="true">·</span>
+                            <span className="tabular-nums">{formatTimeShort(msg.createdAtMs)}</span>
+                          </div>
+                          <div className="rounded-2xl rounded-tr-sm bg-[#144535] dark:bg-[#1E3B30] text-white px-3.5 py-2.5 space-y-2">
+                            {msg.imagePreview && (
+                              <img
+                                src={msg.imagePreview}
+                                alt="صورة مرفقة للسؤال"
+                                className="max-h-40 rounded-lg object-contain bg-black/20"
+                              />
+                            )}
+                            <p
+                              className="whitespace-pre-line leading-[1.75]"
+                              style={{ fontSize: `${Math.max(12, fontSize - 0.5)}px` }}
+                            >
+                              {msg.text}
+                            </p>
+                          </div>
+                        </div>
                       </div>
-                    </div>
-                  );
-                }
+                    );
+                  }
 
-                const res = msg.result;
-                const badgeStyle = res ? STATUS_STYLES[res.verificationStatus] : '';
-                return (
-                  <div key={msg.id} className="flex justify-end">
-                    <div className="w-full max-w-[96%] rounded-2xl rounded-tl-sm border border-[#E5DFD3] dark:border-[#26352E] bg-white dark:bg-[#17211C] p-3.5 text-xs text-[#1B1E1C] dark:text-[#EDE9E0] space-y-2.5 shadow-sm">
+                  const res = msg.result;
+                  const saved = isAnswerSaved(msg.id);
+                  const isSpeaking = speakingId === msg.id;
+                  const isTtsLoading = ttsLoadingId === msg.id;
+
+                  return (
+                    <article
+                      key={msg.id}
+                      className="rounded-2xl border border-[#E5DFD3] dark:border-[#26352E] bg-[#FFFFFF] dark:bg-[#17211C] p-4 space-y-3"
+                    >
+                      {/* Clean zero-pill status line */}
                       {res && (
-                        <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#EFEAE0] dark:border-[#24322B] text-[11px]">
                           <span
-                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full border text-[10px] font-bold ${badgeStyle}`}
+                            className={`inline-flex items-center gap-1.5 font-semibold ${STATUS_TEXT_CLASS[res.verificationStatus]}`}
                           >
                             {res.verificationStatus === 'verified_high' ? (
-                              <CheckCircle2 className="w-3 h-3 shrink-0" />
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
                             ) : res.verificationStatus === 'caution_weak' ? (
-                              <ShieldAlert className="w-3 h-3 shrink-0" />
+                              <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                             ) : (
-                              <AlertTriangle className="w-3 h-3 shrink-0" />
+                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                             )}
                             {res.verificationLabel}
                           </span>
 
-                          {res.searchUsed && (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-[#5C615B] dark:text-[#A9B1A9]">
-                              <Globe className="w-3 h-3" />
-                              مؤيّد بالبحث
-                            </span>
-                          )}
+                          <span className="text-[10.5px] text-[#5C615B] dark:text-[#9CA79F]">
+                            {res.searchUsed
+                              ? 'مدعوم ببحث الويب'
+                              : res.searchFallbackUsed
+                              ? 'إجابة علمية مباشرة'
+                              : MODE_LABELS[msg.mode]}
+                          </span>
                         </div>
                       )}
 
-                      <p className="whitespace-pre-line leading-[1.85] text-[12.5px]">
+                      {/* Answer body */}
+                      <p
+                        className="whitespace-pre-line leading-[1.9] text-[#1B1E1C] dark:text-[#EDE9E0]"
+                        style={{ fontSize: `${fontSize}px` }}
+                      >
                         {msg.text}
                       </p>
 
+                      {/* Authentic alternative if weak/fabricated */}
                       {res?.authenticAlternative && (
-                        <div className="rounded-lg bg-[#EFF6F2] dark:bg-[#12241C] border border-[#144535]/20 p-2.5 text-[11px] text-[#144535] dark:text-[#8FD1C1]">
-                          <strong>البديل الصحيح الموثّق:</strong> {res.authenticAlternative}
+                        <div className="rounded-xl bg-[#F3F7F4] dark:bg-[#12221B] px-3.5 py-2.5 text-xs leading-relaxed text-[#144535] dark:text-[#84C9AF]">
+                          <span className="font-semibold ml-1">البديل الصحيح الموثّق:</span>
+                          {res.authenticAlternative}
                         </div>
                       )}
 
+                      {/* Checked points */}
                       {res?.checkedPoints && res.checkedPoints.length > 0 && (
-                        <div className="pt-2 border-t border-[#EFEAE0] dark:border-[#24322B] space-y-1">
-                          <p className="text-[10px] font-bold text-[#8A6A2F] dark:text-[#E4C98B]">
-                            نقاط التحقق والمراجعة:
+                        <div className="pt-2 border-t border-[#EFEAE0] dark:border-[#24322B] space-y-1.5">
+                          <p className="text-[11px] font-semibold text-[#8A6A2F] dark:text-[#E4C98B]">
+                            نقاط التحقق والمراجعة
                           </p>
-                          <ul className="list-disc pr-4 space-y-0.5 text-[11px] text-[#454A45] dark:text-[#C7CEC7]">
+                          <ul className="list-disc pr-4 space-y-1 text-xs leading-relaxed text-[#454A45] dark:text-[#C7CEC7]">
                             {res.checkedPoints.map((pt, i) => (
                               <li key={i}>{pt}</li>
                             ))}
@@ -486,21 +963,19 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
                         </div>
                       )}
 
+                      {/* Unboxed sources metadata */}
                       {res?.sourcesMentioned && res.sourcesMentioned.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {res.sourcesMentioned.map((src, i) => (
-                            <span
-                              key={i}
-                              className="px-2 py-0.5 rounded bg-[#F3EFE6] dark:bg-[#1F2D27] text-[10px] text-[#454A45] dark:text-[#C7CEC7]"
-                            >
-                              {src}
-                            </span>
-                          ))}
-                        </div>
+                        <p className="text-[11px] text-[#5C615B] dark:text-[#9CA79F] leading-relaxed">
+                          <span className="font-semibold text-[#1B1E1C] dark:text-[#DCE2DD] ml-1">
+                            المصادر:
+                          </span>
+                          {res.sourcesMentioned.join(' · ')}
+                        </p>
                       )}
 
+                      {/* Grounded web links */}
                       {res?.webSources && res.webSources.length > 0 && (
-                        <div className="flex flex-wrap gap-1.5 pt-1">
+                        <div className="flex flex-wrap gap-3 text-[11px]">
                           {res.webSources.map((ws) => {
                             const safeHref = sanitizeHttpsUrl(ws.url);
                             if (!safeHref) return null;
@@ -510,10 +985,10 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
                                 href={safeHref}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-[#D8D0C1] dark:border-[#2F4038] text-[10px] text-[#144535] dark:text-[#8FD1C1] hover:underline"
+                                className="inline-flex items-center gap-1 text-[#144535] dark:text-[#84C9AF] hover:underline"
                               >
-                                <ExternalLink className="w-2.5 h-2.5 shrink-0" />
-                                <span className="truncate max-w-[160px]">{ws.title}</span>
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span className="truncate max-w-[190px]">{ws.title}</span>
                               </a>
                             );
                           })}
@@ -521,121 +996,214 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
                       )}
 
                       {res?.caveat && (
-                        <p className="text-[10px] text-[#5C615B] dark:text-[#98A39B] leading-relaxed pt-1 border-t border-dashed border-[#E5DFD3] dark:border-[#26342D]">
+                        <p className="text-[10.5px] text-[#5C615B] dark:text-[#8F9B93] leading-relaxed">
                           {res.caveat}
                         </p>
                       )}
 
-                      {/* Actions */}
-                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {/* Quiet action row */}
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-2 border-t border-[#EFEAE0] dark:border-[#24322B] text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
                         <button
                           type="button"
-                          onClick={() => void handleCopy(msg.id, msg)}
-                          className="inline-flex items-center gap-1 text-[10px] text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535]"
+                          onClick={() => void handleToggleSpeak(msg)}
+                          className={`inline-flex items-center gap-1 hover:text-[#144535] dark:hover:text-[#E8CE96] ${
+                            isSpeaking ? 'text-[#144535] dark:text-[#E8CE96] font-semibold' : ''
+                          }`}
                         >
-                          {copiedId === msg.id ? <Check className="w-3 h-3 text-[#144535]" /> : <Copy className="w-3 h-3" />}
+                          {isTtsLoading ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : isSpeaking ? (
+                            <VolumeX className="w-3.5 h-3.5" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
+                          {isSpeaking ? 'إيقاف الصوت' : 'استماع'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => void handleCopy(msg.id, msg.text, res?.sourcesMentioned)}
+                          className="inline-flex items-center gap-1 hover:text-[#144535] dark:hover:text-[#E8CE96]"
+                        >
+                          {copiedId === msg.id ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
                           {copiedId === msg.id ? 'نُسخت' : 'نسخ'}
                         </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSave(msg, idx)}
+                          className={`inline-flex items-center gap-1 hover:text-[#144535] dark:hover:text-[#E8CE96] ${
+                            saved ? 'text-[#8A6A2F] dark:text-[#E8CE96] font-semibold' : ''
+                          }`}
+                        >
+                          {saved ? (
+                            <BookmarkCheck className="w-3.5 h-3.5" />
+                          ) : (
+                            <Bookmark className="w-3.5 h-3.5" />
+                          )}
+                          {saved ? 'محفوظة' : 'حفظ'}
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => handleShareWhatsApp(msg.text, res?.sourcesMentioned)}
+                          className="inline-flex items-center gap-1 hover:text-[#144535] dark:hover:text-[#E8CE96]"
+                        >
+                          <Share2 className="w-3.5 h-3.5" />
+                          واتساب
+                        </button>
+
                         {msg.mode !== 'verify' && (
                           <button
                             type="button"
                             onClick={() =>
-                              void handleSend(`تحقق بدقة من صحة المعلومات والأدلة الواردة في هذه الإجابة:\n${msg.text.slice(0, 700)}`, 'verify')
+                              void handleSend(
+                                `تحقق بدقة من صحة المعلومات والأدلة في هذه الإجابة:\n${msg.text.slice(0, 700)}`,
+                                'verify',
+                                true
+                              )
                             }
-                            className="inline-flex items-center gap-1 text-[10px] text-[#8A6A2F] dark:text-[#E4C98B] hover:underline"
+                            className="inline-flex items-center gap-1 text-[#8A6A2F] dark:text-[#E4C98B] hover:underline"
                           >
-                            <RotateCcw className="w-3 h-3" />
-                            أعد التحقق منها بالبحث
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            تحقّق
                           </button>
                         )}
                       </div>
 
+                      {/* Follow-up suggestions */}
                       {res?.followUps && res.followUps.length > 0 && (
-                        <div className="flex flex-wrap gap-1 pt-1">
+                        <div className="pt-2 space-y-1">
                           {res.followUps.map((fu) => (
                             <button
                               key={fu}
                               type="button"
                               onClick={() => void handleSend(fu, 'ask')}
-                              className="text-right px-2.5 py-1 rounded-lg bg-[#FAF7F0] dark:bg-[#121B17] border border-[#E5DFD3] dark:border-[#28362F] text-[10px] text-[#144535] dark:text-[#8FD1C1] hover:border-[#144535]"
+                              className="block w-full text-right text-[11px] text-[#144535] dark:text-[#84C9AF] hover:underline py-0.5 leading-snug"
                             >
-                              {fu}
+                              ← {fu}
                             </button>
                           ))}
                         </div>
                       )}
-                    </div>
-                  </div>
-                );
-              })
+                    </article>
+                  );
+                })}
+              </div>
             )}
 
-            {(loading || transcribing) && (
-              <div className="flex justify-end">
-                <div className="rounded-2xl rounded-tl-sm border border-[#E5DFD3] dark:border-[#26352E] bg-white dark:bg-[#17211C] px-3.5 py-2.5 text-[11px] text-[#5C615B] dark:text-[#A9B1A9] inline-flex items-center gap-2">
-                  <Loader2 className="w-3.5 h-3.5 animate-spin text-[#144535] dark:text-[#C9A45C]" />
-                  {transcribing
-                    ? 'جاري تحويل صوتك إلى نص...'
-                    : mode === 'verify'
-                    ? 'جاري البحث والتحقق العلمي من المصادر...'
-                    : 'جاري تجهيز الإجابة الموثّقة...'}
-                </div>
+            {(loading || transcribing) && tab !== 'saved' && (
+              <div className="flex items-center gap-2 text-xs text-[#5C615B] dark:text-[#A9B1A9] px-1">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#144535] dark:text-[#C9A45C]" />
+                {transcribing
+                  ? 'جاري تحويل التسجيل الصوتي إلى نص...'
+                  : activeMode === 'verify'
+                  ? 'جاري فحص الدرجة العلمية والمصادر...'
+                  : activeMode === 'ayah_study'
+                  ? 'جاري تحليل التفسير والتجويد...'
+                  : 'جاري إعداد الإجابة...'}
               </div>
             )}
             <div ref={endRef} />
           </div>
 
           {error && (
-            <div className="mx-3 mb-2 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3 py-1.5 text-[11px] text-red-800 dark:text-red-200">
+            <div className="mx-3 mb-2 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3 py-1.5 text-[11px] text-red-800 dark:text-red-200 shrink-0">
               {error}
             </div>
           )}
 
-          {/* Input Bar */}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleSend();
-            }}
-            className="p-3 bg-white dark:bg-[#141E19] border-t border-[#E5DFD3] dark:border-[#24322B] flex items-center gap-2"
-          >
-            <button
-              type="button"
-              onClick={() => void handleToggleVoice()}
-              disabled={loading || transcribing}
-              aria-label={recording ? 'إيقاف التسجيل' : 'سؤال بالصوت'}
-              className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
-                recording
-                  ? 'bg-red-600 border-red-600 text-white animate-pulse'
-                  : 'border-[#D8D0C1] dark:border-[#2F4038] bg-[#FAF7F0] dark:bg-[#121B17] text-[#144535] dark:text-[#C9A45C]'
-              }`}
-            >
-              {recording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
-            </button>
+          {/* Selected image preview strip */}
+          {imageDraft && tab !== 'saved' && (
+            <div className="mx-3 mb-2 flex items-center gap-2.5 rounded-xl border border-[#E5DFD3] dark:border-[#26352E] bg-white dark:bg-[#17211C] p-2 shrink-0">
+              <img
+                src={imageDraft.previewUrl}
+                alt={imageDraft.name}
+                className="w-10 h-10 rounded-lg object-cover shrink-0"
+              />
+              <span className="text-[11px] text-[#1B1E1C] dark:text-[#EDE9E0] truncate flex-1">
+                {imageDraft.name}
+              </span>
+              <button
+                type="button"
+                onClick={() => setImageDraft(null)}
+                aria-label="إزالة الصورة"
+                className="p-1 text-[#5C615B] hover:text-[#9F2D20]"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
 
-            <input
-              type="text"
-              maxLength={1500}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              disabled={loading || recording || transcribing}
-              placeholder={
-                mode === 'verify'
-                  ? 'ألصق الحديث أو الإجابة للتحقق منها...'
-                  : 'اسأل في القرآن أو التجويد أو الفقه...'
-              }
-              className="flex-1 h-9 px-3 text-xs rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/30"
-            />
-
-            <button
-              type="submit"
-              disabled={loading || recording || transcribing || input.trim().length < 3}
-              aria-label="إرسال"
-              className="w-9 h-9 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white flex items-center justify-center shrink-0 disabled:opacity-50"
+          {/* Composer Bar */}
+          {tab !== 'saved' && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void handleSend();
+              }}
+              className="p-3 bg-[#FFFFFF] dark:bg-[#141E19] border-t border-[#E5DFD3] dark:border-[#24322B] flex items-center gap-1.5 shrink-0"
             >
-              <Send className="w-4 h-4" />
-            </button>
-          </form>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                className="hidden"
+                onChange={(e) => void handleImagePick(e.target.files)}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={loading || recording || transcribing}
+                title="إرفاق صورة حديث أو آية"
+                aria-label="إرفاق صورة"
+                className="w-9 h-9 rounded-xl border border-[#DED7C7] dark:border-[#2D3F36] bg-[#FBF9F4] dark:bg-[#101714] text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#E8CE96] flex items-center justify-center shrink-0 transition-colors"
+              >
+                <ImagePlus className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => void handleToggleVoice()}
+                disabled={loading || transcribing}
+                title={recording ? 'إيقاف التسجيل' : 'تحدّث بصوتك'}
+                aria-label={recording ? 'إيقاف التسجيل' : 'سؤال بالصوت'}
+                className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+                  recording
+                    ? 'bg-[#9F2D20] border-[#9F2D20] text-white'
+                    : 'border-[#DED7C7] dark:border-[#2D3F36] bg-[#FBF9F4] dark:bg-[#101714] text-[#5C615B] dark:text-[#A9B1A9] hover:text-[#144535] dark:hover:text-[#E8CE96]'
+                }`}
+              >
+                {recording ? <Square className="w-3.5 h-3.5 fill-current" /> : <Mic className="w-4 h-4" />}
+              </button>
+
+              <input
+                ref={inputRef}
+                type="text"
+                maxLength={1500}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                disabled={loading || recording || transcribing}
+                placeholder={
+                  activeMode === 'verify'
+                    ? 'ألصق حديثاً أو إجابة للتحقق...'
+                    : activeMode === 'ayah_study'
+                    ? 'اكتب آية لتفسيرها وتجويدها...'
+                    : 'اكتب سؤالك...'
+                }
+                className="flex-1 min-w-0 h-9 px-3 text-xs rounded-xl border border-[#DED7C7] dark:border-[#2D3F36] bg-[#FBF9F4] dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/30 dark:focus:ring-[#C9A45C]/35"
+              />
+
+              <button
+                type="submit"
+                disabled={loading || recording || transcribing || (input.trim().length < 2 && !imageDraft)}
+                aria-label="إرسال"
+                className="w-9 h-9 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#C9A45C] dark:hover:bg-[#D8B46D] text-white dark:text-[#101714] flex items-center justify-center shrink-0 disabled:opacity-45 transition-colors"
+              >
+                <Send className="w-4 h-4" />
+              </button>
+            </form>
+          )}
         </div>
       )}
     </>

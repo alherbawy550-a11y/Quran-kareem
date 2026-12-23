@@ -13,9 +13,12 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LESSONS } from '../data/content';
+import { EXTRA_LESSONS } from '../data/extraLessons';
 import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
 import { ActiveTab, AdminTab } from '../types/app';
 import { AccountToolsSection } from './AccountToolsSection';
+
+const ALL_LESSONS_LIST = [...LESSONS, ...EXTRA_LESSONS];
 
 interface AccountViewProps {
   onOpenSurah: (surahNumber: number) => void;
@@ -56,7 +59,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   );
 
   const completedTextLessonItems = useMemo(
-    () => LESSONS.filter((l) => Boolean(completedLessons[l.id])),
+    () => ALL_LESSONS_LIST.filter((l) => Boolean(completedLessons[l.id])),
     [completedLessons]
   );
 
@@ -131,8 +134,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
       ? Math.round((completedVideoItems.length / CURATED_VIDEOS.length) * 100)
       : 0;
   const lessonsPct =
-    LESSONS.length > 0
-      ? Math.round((completedTextLessonItems.length / LESSONS.length) * 100)
+    ALL_LESSONS_LIST.length > 0
+      ? Math.round((completedTextLessonItems.length / ALL_LESSONS_LIST.length) * 100)
       : 0;
 
   const toggleJuz = (juzNum: number) => {
@@ -255,7 +258,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
         <div className="bg-white dark:bg-[#17211C] p-5">
           <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">الدروس المقروءة</div>
           <div className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
-            {completedTextLessonItems.length} / {LESSONS.length}
+            {completedTextLessonItems.length} / {ALL_LESSONS_LIST.length}
           </div>
           <div className="text-[11px] text-[#8A6A2F] dark:text-[#C9A45C] mt-1 tabular-nums">
             {lessonsPct}% مكتمل
@@ -322,7 +325,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             },
             {
               title: 'الدروس العلمية المقروءة',
-              value: `${completedTextLessonItems.length} من ${LESSONS.length}`,
+              value: `${completedTextLessonItems.length} من ${ALL_LESSONS_LIST.length}`,
               pct: lessonsPct,
             },
           ].map((stat) => (

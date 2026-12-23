@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Bookmark,
   BookmarkCheck,
+  BookOpenText,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -567,6 +568,23 @@ export const MushafView: React.FC<MushafViewProps> = ({
                         >
                           <Copy className="w-3.5 h-3.5" />
                           {copiedAyah === ayah.numberInSurah ? 'تم النسخ' : 'نسخ'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            window.dispatchEvent(
+                              new CustomEvent('mishkat-open-assistant', {
+                                detail: {
+                                  mode: 'ayah_study',
+                                  question: `﴿ ${text} ﴾ — سورة ${cleanSurahName(surahDetail.name)}: ${ayah.numberInSurah}`,
+                                },
+                              })
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 hover:text-[#144535] dark:hover:text-[#C9A45C] transition-colors"
+                        >
+                          <BookOpenText className="w-3.5 h-3.5" />
+                          تحليل وتجويد الآية
                         </button>
                       </div>
                     </div>

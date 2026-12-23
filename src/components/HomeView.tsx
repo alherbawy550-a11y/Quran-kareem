@@ -9,8 +9,11 @@ import { MishkatShareTarget } from '../lib/shareHelper';
 import { useAuth } from '../contexts/AuthContext';
 import { useAudio } from '../contexts/AudioContext';
 import { DAILY_HABITS, DAILY_VERSES, LESSONS, LIBRARY_FILES, PROPHETIC_DRINKS } from '../data/content';
+import { EXTRA_LESSONS } from '../data/extraLessons';
 import { CURATED_BOOKS, CURATED_VIDEOS } from '../data/mediaCatalog';
 import { SafeImage } from './SafeImage';
+
+const ALL_LESSONS_LIST = [...LESSONS, ...EXTRA_LESSONS];
 
 interface HomeViewProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -84,7 +87,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
   const currentVerse = DAILY_VERSES[verseIdx];
   const lastSurah = profile?.lastSurahNumber || 1;
   const completedJuzCount = profile?.khatmaCompletedJuz?.length || 0;
-  const completedLessonsCount = LESSONS.filter((l) => Boolean(completedLessons[l.id])).length;
+  const completedLessonsCount = ALL_LESSONS_LIST.filter((l) => Boolean(completedLessons[l.id])).length;
   const egyptRecitersCount = RECITERS.filter((r) => r.isEgyptian).length;
   const todayDayOfWeek = new Date().getDay(); // 5 = Friday
   const daysUntilFriday = (5 - todayDayOfWeek + 7) % 7;
@@ -262,12 +265,12 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
             onClick={() => onNavigate('lessons')}
             className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
           >
-            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">الدروس والشروحات</div>
+            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">الدروس وموسوعة التجويد</div>
             <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
-              {completedLessonsCount} / {LESSONS.length} مكتمل
+              {completedLessonsCount} / {ALL_LESSONS_LIST.length} مكتمل
             </div>
             <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1">
-              تجويد · تفسير · تدبر
+              10 مسارات · تجويد وتفسير
             </div>
           </button>
 

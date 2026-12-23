@@ -591,6 +591,19 @@ async function sleep(ms: number) {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+// Circuit breaker: when google_search hits 429 quota limits, skip it briefly so users get fast ~2-4s answers
+let searchGroundingCooldownUntil = 0;
+
+function isSearchGroundingAvailable(): boolean {
+  return Date.now() >= searchGroundingCooldownUntil;
+}
+
+function markSearchGroundingCooldown(err: unknown) {
+  if (isQuotaOrRateError(err)) {
+    searchGroundingCooldownUntil = Date.now() + 5 * 60_000;
+  }
+}
+
 async function runInteractionWithRetry(
   ai: GoogleGenAI,
   params: Parameters<GoogleGenAI['interactions']['create']>[0]
@@ -663,7 +676,8 @@ export async function generateKhutbahCore(
   const durationLabel = DURATIONS[durationKey];
   const monthLabel = MONTHS[monthFocus];
 
-  const useSearch = qualityMode === 'verified';
+  const wantSearch = qualityMode === 'verified';
+  const useSearch = wantSearch && isSearchGroundingAvailable();
   const thinkingLevel = qualityMode === 'scholarly' ? 'medium' : 'low';
 
   const lengthGuidance =
@@ -704,7 +718,7 @@ export async function generateKhutbahCore(
       ? [...parsedAttachments.blocks, { type: 'text' as const, text: promptText }]
       : promptText;
 
-  let searchFallbackUsed = false;
+  let searchFallbackUsed = wantSearch && !useSearch;
   let interaction: unknown;
 
   try {
@@ -723,6 +737,7 @@ export async function generateKhutbahCore(
     });
   } catch (err) {
     if (useSearch) {
+      markSearchGroundingCooldown(err);
       console.warn('Search grounding failed, retrying without search tool:', err);
       try {
         searchFallbackUsed = true;
@@ -889,7 +904,8 @@ export async function verifyHadithCore(
   }
 
   const text = typeof rawBody.text === 'string' ? rawBody.text.trim().slice(0, 700) : '';
-  const useSearch = Boolean(rawBody.useSearchGrounding);
+  const wantSearch = Boolean(rawBody.useSearchGrounding);
+  const useSearch = wantSearch && isSearchGroundingAvailable();
 
   if (text.length < 6) {
     return {
@@ -908,7 +924,7 @@ export async function verifyHadithCore(
     .filter(Boolean)
     .join('\n');
 
-  let searchFallbackUsed = false;
+  let searchFallbackUsed = wantSearch && !useSearch;
   let interaction: unknown;
 
   try {
@@ -927,6 +943,7 @@ export async function verifyHadithCore(
     });
   } catch (err) {
     if (useSearch) {
+      markSearchGroundingCooldown(err);
       try {
         searchFallbackUsed = true;
         interaction = await runInteractionWithRetry(ai, {
@@ -1863,12 +1880,32 @@ export async function smartAssistantCore(
   }
 
   const question = typeof rawBody.question === 'string' ? rawBody.question.trim().slice(0, 1600) : '';
-  const mode = rawBody.mode === 'verify' ? 'verify' : 'ask';
-  const useSearch = rawBody.useSearchGrounding !== false && (mode === 'verify' || Boolean(rawBody.useSearchGrounding));
+  const rawMode = rawBody.mode;
+  const mode: 'ask' | 'verify' | 'ayah_study' =
+    rawMode === 'verify' || rawMode === 'ayah_study' ? rawMode : 'ask';
+  const wantSearch = Boolean(rawBody.useSearchGrounding);
+  const useSearch = wantSearch && isSearchGroundingAvailable();
   const pageContext = typeof rawBody.pageContext === 'string' ? rawBody.pageContext.trim().slice(0, 120) : '';
 
-  if (question.length < 3) {
-    return { ok: false, status: 400, error: 'يرجى كتابة سؤالك أو النص المراد التحقق منه.' };
+  // Optional single image attachment (for reading hadith screenshots / Quran pages / questions)
+  const rawAttachment =
+    rawBody.attachment && typeof rawBody.attachment === 'object'
+      ? (rawBody.attachment as Record<string, unknown>)
+      : null;
+  let imageBlock: { type: 'image'; mime_type: string; data: string } | null = null;
+  if (rawAttachment) {
+    const mime = typeof rawAttachment.mimeType === 'string' ? rawAttachment.mimeType.trim().toLowerCase() : '';
+    const data = typeof rawAttachment.dataBase64 === 'string' ? rawAttachment.dataBase64.trim() : '';
+    const allowedMimes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    if (allowedMimes.has(mime) && data.length > 0 && data.length <= 3_000_000) {
+      imageBlock = { type: 'image', mime_type: mime, data };
+    } else if (data.length > 3_000_000) {
+      return { ok: false, status: 400, error: 'حجم الصورة كبير جداً. يرجى اختيار صورة أصغر.' };
+    }
+  }
+
+  if (question.length < 2 && !imageBlock) {
+    return { ok: false, status: 400, error: 'يرجى كتابة سؤالك أو إرفاق صورة للتحقق منها.' };
   }
 
   const historyRaw = Array.isArray(rawBody.history) ? rawBody.history.slice(-6) : [];
@@ -1882,31 +1919,43 @@ export async function smartAssistantCore(
     .filter(Boolean)
     .join('\n');
 
-  const promptParts = [
+  const modeDirective =
     mode === 'verify'
-      ? 'وضع التحقق والتدقيق العلمي: افحص المعلومة أو الإجابة أو الحديث أو الآية التالية بأمانة تامة، وبيّن صحتها أو خطأها وتخريجها والمصادر الموثوقة:'
-      : 'أجب عن سؤال المستخدم التالي بدقة وتواضع علمي وتنظيم مريح مع ذكر الأدلة والمصادر:',
+      ? 'وضع التحقق والتدقيق العلمي: افحص المعلومة أو الإجابة أو الحديث أو الصورة التالية بأمانة تامة، وبيّن صحتها أو ضعفها وتخريجها والمصادر الموثوقة، مع تقديم البديل الصحيح عند التحذير:'
+      : mode === 'ayah_study'
+      ? 'وضع تحليل الآية القرآنية: اكتب إجابة منظمة وجميلة تتضمن: (1) التفسير الميسّر للآية، (2) أبرز أحكام التجويد برواية حفص عن عاصم في كلماتها، (3) لطيفة بيانية أو إعرابية ميسّرة، (4) عمل اليوم أو الفائدة الإيمانية ودعاء قصير:'
+      : 'أجب عن سؤال المستخدم التالي بدقة وتواضع علمي وتنظيم مريح مع ذكر الأدلة والمصادر:';
+
+  const promptParts = [
+    modeDirective,
     pageContext ? `القسم الحالي للمستخدم داخل منصة مشكاة: ${pageContext}` : '',
     historyText ? `سياق آخر الرسائل:\n${historyText}` : '',
-    `\nالنص / السؤال:\n"""\n${question}\n"""`,
+    question
+      ? `\nالنص / السؤال:\n"""\n${question}\n"""`
+      : '\nاقرأ الصورة المرفقة بعناية، واستخرج النص الديني أو الحديث أو الآية الواردة فيها ثم افحصها وأجب بأمانة علمية.',
     useSearch
-      ? '\nاستعن بالبحث المباشر في المصادر الموثوقة (مثل الدرر السنية، إسلام ويب، مجمع الملك فهد، المكتبة الشاملة) لتوثيق الإجابة.'
+      ? '\nاستعن بالبحث المباشر في المصادر الموثوقة (الدرر السنية، إسلام ويب، مجمع الملك فهد، المكتبة الشاملة) لتوثيق الإجابة.'
       : '',
     '\nأرجع JSON صالحاً يطابق المخطط فقط.',
   ]
     .filter(Boolean)
     .join('\n');
 
-  let searchFallbackUsed = false;
+  const inputPayload = imageBlock
+    ? [imageBlock, { type: 'text' as const, text: promptParts }]
+    : promptParts;
+
+  let searchFallbackUsed = wantSearch && !useSearch;
   let interaction: unknown;
+  const thinkingLevel = mode === 'ask' && !imageBlock ? 'minimal' : 'low';
 
   try {
     interaction = await runInteractionWithRetry(ai, {
       model: 'gemini-helium',
       system_instruction: SMART_ASSISTANT_SYSTEM_INSTRUCTION,
-      input: promptParts,
+      input: inputPayload,
       store: false,
-      generation_config: { thinking_level: 'low' },
+      generation_config: { thinking_level: thinkingLevel },
       ...(useSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
       response_format: {
         type: 'text',
@@ -1916,15 +1965,16 @@ export async function smartAssistantCore(
     });
   } catch (err) {
     if (useSearch) {
+      markSearchGroundingCooldown(err);
       console.warn('Smart assistant search grounding failed, retrying without search:', err);
       try {
         searchFallbackUsed = true;
         interaction = await runInteractionWithRetry(ai, {
           model: 'gemini-helium',
           system_instruction: SMART_ASSISTANT_SYSTEM_INSTRUCTION,
-          input: promptParts,
+          input: inputPayload,
           store: false,
-          generation_config: { thinking_level: 'low' },
+          generation_config: { thinking_level: thinkingLevel },
           response_format: {
             type: 'text',
             mime_type: 'application/json',
