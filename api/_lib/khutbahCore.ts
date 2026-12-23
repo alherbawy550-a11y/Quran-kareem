@@ -664,7 +664,7 @@ export async function generateKhutbahCore(
   const monthLabel = MONTHS[monthFocus];
 
   const useSearch = qualityMode === 'verified';
-  const thinkingLevel = qualityMode === 'scholarly' ? 'low' : 'minimal';
+  const thinkingLevel = qualityMode === 'scholarly' ? 'medium' : 'low';
 
   const lengthGuidance =
     durationKey === 'short'
@@ -813,6 +813,10 @@ export async function refineKhutbahCore(
     add_story: 'أضف موقفاً ثابتاً أو قصة صحيحة من السيرة النبوية أو سلف الأمة الموثوقين تخدم الفكرة المحورية.',
     youth_tone: 'أعد صياغة الخطبة بأسلوب تربوي دافئ ومؤثر وقريب من لغة الشباب المعاصر وتحدياتهم دون إخلال بالرصانة.',
     diacritics: 'أضف تشكيلاً عربياً مضبوطاً للآيات والأحاديث والمواضع المهمة ليسهل قراءتها وإلقاؤها على المنبر بدقة.',
+    check_authenticity:
+      'افحص جميع الأحاديث والآثار والآيات داخل الخطبة بدقة صارمة: احذف أو صحّح أي رواية ضعيفة أو غير ثابتة واستبدلها بأدلة صحيحة متفق عليها، وأضف كل ما استبدلته أو حذّرت منه في weakReportWarnings، وتحقق من أرقام السور والآيات في sources.',
+    friday_hook:
+      'قوِّ افتتاحية الخطبة الأولى بعنصر تشويق إيماني رصين وربط مباشر بواقع الناس اليومي، وأحكم تسلسل المحاور، واختم الخطبة الثانية بدعاء جامع مؤثر وخطوات عملية لا تُنسى.',
     custom: customInstruction || 'حسّن صياغة الخطبة وأدلتها مع الحفاظ على الأمانة العلمية.',
   };
 
@@ -1665,4 +1669,358 @@ export async function assistAiCore(
     return { ok: false, status: mapped.status, error: mapped.message };
   }
 }
+
+export interface SmartAssistantResponse {
+  answer: string;
+  verificationStatus: 'verified_high' | 'verified_medium' | 'needs_review' | 'caution_weak';
+  verificationLabel: string;
+  checkedPoints: string[];
+  sourcesMentioned: string[];
+  authenticAlternative?: string;
+  caveat: string;
+  followUps: string[];
+  webSources: KhutbahWebSourcePayload[];
+  searchUsed: boolean;
+  searchFallbackUsed?: boolean;
+}
+
+export interface KhutbahAuditResponse {
+  score: number;
+  readinessLabel: string;
+  summary: string;
+  strengths: string[];
+  issues: string[];
+  suggestions: string[];
+}
+
+const SMART_ASSISTANT_SCHEMA = {
+  type: 'object',
+  properties: {
+    answer: {
+      type: 'string',
+      description: 'إجابة عربية فصيحة واضحة ومنظمة ومباشرة تجيب السائل بأمانة علمية.',
+    },
+    verificationStatus: {
+      type: 'string',
+      enum: ['verified_high', 'verified_medium', 'needs_review', 'caution_weak'],
+    },
+    verificationLabel: {
+      type: 'string',
+      description: 'وسم قصير مثل: موثّق ومتحقق منه / مسألة خلافية معتبرة / يحتاج مراجعة متخصصة / تنبيه: غير دقيق أو ضعيف',
+    },
+    checkedPoints: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '2 إلى 4 نقاط تحقق مقتضبة تشرح كيف تم فحص الآية أو الحديث أو الحكم.',
+    },
+    sourcesMentioned: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'المصادر الشرعية أو العلمية المعتمدة (السورة والآية، الصحيحين، كتب التجويد أو الفقه).',
+    },
+    authenticAlternative: {
+      type: 'string',
+      description: 'بديل صحيح موثق عند التحذير من حديث ضعيف أو معلومة خاطئة (اختياري).',
+    },
+    caveat: {
+      type: 'string',
+      description: 'تنبيه أمانة علمية موجز يبيّن حدود التحقق الآلي ومتى يُرجع لدار الإفتاء أو العلماء.',
+    },
+    followUps: {
+      type: 'array',
+      items: { type: 'string' },
+      description: '2 إلى 3 أسئلة متابعة قصيرة مفيدة للسائل.',
+    },
+  },
+  required: [
+    'answer',
+    'verificationStatus',
+    'verificationLabel',
+    'checkedPoints',
+    'sourcesMentioned',
+    'caveat',
+    'followUps',
+  ],
+};
+
+const KHUTBAH_AUDIT_SCHEMA = {
+  type: 'object',
+  properties: {
+    score: { type: 'integer', description: 'تقييم من 0 إلى 100 لجودة الخطبة وجاهزيتها وتوثيقها.' },
+    readinessLabel: { type: 'string', description: 'مثال: جاهزة للإلقاء / جيدة وتحتاج مراجعة يسيرة / تحتاج تقوية الأدلة' },
+    summary: { type: 'string', description: 'ملخص موضوعي في جملتين.' },
+    strengths: { type: 'array', items: { type: 'string' } },
+    issues: { type: 'array', items: { type: 'string' } },
+    suggestions: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['score', 'readinessLabel', 'summary', 'strengths', 'issues', 'suggestions'],
+};
+
+const SMART_ASSISTANT_SYSTEM_INSTRUCTION = `أنت «مساعد مشكاة الذكي»، عالم باحث ومحقّق رصين ضمن منصة «مشكاة» للقرآن الكريم.
+مهمتك مساعدة المستخدم في:
+1. الإجابة على أسئلة القرآن الكريم، التفسير الميسر، أحكام التجويد ومخارج الحروف برواية حفص عن عاصم، الفقه الميسر، العقيدة، السيرة، الحديث، واستخدام أقسام منصة مشكاة.
+2. التحقق الصارم والأمين من صحة الآيات والأحاديث والمعلومات الدينية والإجابات التي يلصقها المستخدم.
+
+ضوابط الأمانة العلمية (غير قابلة للتجاوز):
+- لا تجزم أبداً بنسبة 100% أو تصدر فتوى قطعية ملزمة في نوازل أو أحوال شخصية خاصة — بل بيّن الراجح مع ذكر الخلاف المعتبر إن وُجد، ووجّه لدار الإفتاء أو عالم مختص عند الحاجة.
+- عند ذكر آية قرآنية اكتبها صحيحة بين قوسين مزهرين ﴿ ... ﴾ مع اسم السورة ورقم الآية بدقة.
+- لا تختلق حديثاً ولا رقم حديث ولا مصدراً. إن لم تتثبت من صحة رواية فاختر verificationStatus = "needs_review" بصدق.
+- إذا كان النص المراد التحقق منه حديثاً ضعيفاً أو موضوعاً أو معلومة مغلوطة فاختر "caution_weak" وقدّم البديل الصحيح في authenticAlternative.
+- أجب باللغة العربية الواضحة المريحة الهادئة دون تطويل ممل، وأرجع JSON صالحاً يطابق المخطط فقط.`;
+
+export async function auditKhutbahCore(
+  rawBody: Record<string, unknown>
+): Promise<CoreResult<{ audit: KhutbahAuditResponse }>> {
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: 503,
+      error: 'خدمة تدقيق الخطب غير مفعّلة بعد على الخادم.',
+    };
+  }
+
+  const khutbah = rawBody.khutbah;
+  if (!khutbah || typeof khutbah !== 'object') {
+    return { ok: false, status: 400, error: 'لا توجد خطبة حالية لفحصها.' };
+  }
+
+  const prompt = [
+    'افحص الخطبة التالية بدقة علمية ومنبرية صارمة وقدّم تقريراً موضوعياً:',
+    '1. مدى سلامة الاستدلال القرآني وصحة أرقام السور والآيات.',
+    '2. التحقق من الأحاديث والروايات والتنبيه على أي رواية ضعيفة أو مرسلة أو غير ثابتة.',
+    '3. جودة البناء والانتقال بين المقدمة والخطبة الأولى والاستراحة والثانية والدعاء.',
+    '4. ملاءمة اللغة للإلقاء على المنبر ووضوح الخطوات العملية.',
+    '',
+    JSON.stringify(khutbah).slice(0, 18000),
+    '',
+    'أرجع JSON مطابقاً للمخطط فقط.',
+  ].join('\n');
+
+  try {
+    const interaction = await runInteractionWithRetry(ai, {
+      model: 'gemini-helium',
+      system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
+      input: prompt,
+      store: false,
+      generation_config: { thinking_level: 'low' },
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: KHUTBAH_AUDIT_SCHEMA,
+      },
+    });
+
+    const parsed = safeParseJsonObject(((interaction as { output_text?: string })?.output_text || '').trim());
+    if (!parsed) {
+      return { ok: false, status: 502, error: 'تعذّر إخراج تقرير الفحص الآن.' };
+    }
+
+    const num = Number(parsed.score);
+    const score = Number.isFinite(num) ? Math.max(0, Math.min(100, Math.round(num))) : 80;
+    const str = (v: unknown, fb = '') => (typeof v === 'string' && v.trim() ? v.trim() : fb);
+    const arr = (v: unknown) =>
+      Array.isArray(v)
+        ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim()).slice(0, 6)
+        : [];
+
+    return {
+      ok: true,
+      status: 200,
+      data: {
+        audit: {
+          score,
+          readinessLabel: str(parsed.readinessLabel, 'جيدة وجاهزة للمراجعة الأخيرة'),
+          summary: str(parsed.summary),
+          strengths: arr(parsed.strengths),
+          issues: arr(parsed.issues),
+          suggestions: arr(parsed.suggestions),
+        },
+      },
+    };
+  } catch (err) {
+    console.error('Khutbah audit error:', err);
+    const mapped = mapGeminiError(err);
+    return { ok: false, status: mapped.status, error: mapped.message };
+  }
+}
+
+export async function smartAssistantCore(
+  rawBody: Record<string, unknown>
+): Promise<CoreResult<{ result: SmartAssistantResponse }>> {
+  if (rawBody.action === 'audit_khutbah') {
+    return auditKhutbahCore(rawBody) as unknown as CoreResult<{ result: SmartAssistantResponse }>;
+  }
+
+  const ai = getGeminiClient();
+  if (!ai) {
+    return {
+      ok: false,
+      status: 503,
+      error:
+        'المساعد الذكي غير مفعّل بعد على الخادم. يرجى إضافة GEMINI_API_KEY في إعدادات البيئة ثم إعادة النشر.',
+    };
+  }
+
+  const question = typeof rawBody.question === 'string' ? rawBody.question.trim().slice(0, 1600) : '';
+  const mode = rawBody.mode === 'verify' ? 'verify' : 'ask';
+  const useSearch = rawBody.useSearchGrounding !== false && (mode === 'verify' || Boolean(rawBody.useSearchGrounding));
+  const pageContext = typeof rawBody.pageContext === 'string' ? rawBody.pageContext.trim().slice(0, 120) : '';
+
+  if (question.length < 3) {
+    return { ok: false, status: 400, error: 'يرجى كتابة سؤالك أو النص المراد التحقق منه.' };
+  }
+
+  const historyRaw = Array.isArray(rawBody.history) ? rawBody.history.slice(-6) : [];
+  const historyText = historyRaw
+    .filter((m): m is Record<string, unknown> => Boolean(m) && typeof m === 'object')
+    .map((m) => {
+      const role = m.role === 'assistant' ? 'المساعد' : 'السائل';
+      const txt = typeof m.text === 'string' ? m.text.trim().slice(0, 420) : '';
+      return txt ? `${role}: ${txt}` : '';
+    })
+    .filter(Boolean)
+    .join('\n');
+
+  const promptParts = [
+    mode === 'verify'
+      ? 'وضع التحقق والتدقيق العلمي: افحص المعلومة أو الإجابة أو الحديث أو الآية التالية بأمانة تامة، وبيّن صحتها أو خطأها وتخريجها والمصادر الموثوقة:'
+      : 'أجب عن سؤال المستخدم التالي بدقة وتواضع علمي وتنظيم مريح مع ذكر الأدلة والمصادر:',
+    pageContext ? `القسم الحالي للمستخدم داخل منصة مشكاة: ${pageContext}` : '',
+    historyText ? `سياق آخر الرسائل:\n${historyText}` : '',
+    `\nالنص / السؤال:\n"""\n${question}\n"""`,
+    useSearch
+      ? '\nاستعن بالبحث المباشر في المصادر الموثوقة (مثل الدرر السنية، إسلام ويب، مجمع الملك فهد، المكتبة الشاملة) لتوثيق الإجابة.'
+      : '',
+    '\nأرجع JSON صالحاً يطابق المخطط فقط.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  let searchFallbackUsed = false;
+  let interaction: unknown;
+
+  try {
+    interaction = await runInteractionWithRetry(ai, {
+      model: 'gemini-helium',
+      system_instruction: SMART_ASSISTANT_SYSTEM_INSTRUCTION,
+      input: promptParts,
+      store: false,
+      generation_config: { thinking_level: 'low' },
+      ...(useSearch ? { tools: [{ type: 'google_search' as const }] } : {}),
+      response_format: {
+        type: 'text',
+        mime_type: 'application/json',
+        schema: SMART_ASSISTANT_SCHEMA,
+      },
+    });
+  } catch (err) {
+    if (useSearch) {
+      console.warn('Smart assistant search grounding failed, retrying without search:', err);
+      try {
+        searchFallbackUsed = true;
+        interaction = await runInteractionWithRetry(ai, {
+          model: 'gemini-helium',
+          system_instruction: SMART_ASSISTANT_SYSTEM_INSTRUCTION,
+          input: promptParts,
+          store: false,
+          generation_config: { thinking_level: 'low' },
+          response_format: {
+            type: 'text',
+            mime_type: 'application/json',
+            schema: SMART_ASSISTANT_SCHEMA,
+          },
+        });
+      } catch (fallbackErr) {
+        console.error('Smart assistant fallback error:', fallbackErr);
+        const mapped = mapGeminiError(fallbackErr);
+        return { ok: false, status: mapped.status, error: mapped.message };
+      }
+    } else {
+      console.error('Smart assistant error:', err);
+      const mapped = mapGeminiError(err);
+      return { ok: false, status: mapped.status, error: mapped.message };
+    }
+  }
+
+  const rawText = ((interaction as { output_text?: string })?.output_text || '').trim();
+  const parsed = safeParseJsonObject(rawText);
+  if (!parsed) {
+    // Graceful plain-text fallback if model returned prose instead of strict JSON
+    if (rawText.length > 20) {
+      const webSources = useSearch && !searchFallbackUsed ? extractWebCitations(interaction) : [];
+      return {
+        ok: true,
+        status: 200,
+        data: {
+          result: {
+            answer: rawText.slice(0, 3500),
+            verificationStatus: 'verified_medium',
+            verificationLabel: 'مرجّح ويُستحسن المراجعة',
+            checkedPoints: ['تمت صياغة الإجابة مباشرة؛ يُنصح بمراجعة المصادر الرسمية عند المسائل التفصيلية.'],
+            sourcesMentioned: [],
+            caveat: 'هذا المساعد أداة معرفية مساعدة ولا يُغني عن سؤال دار الإفتاء أو العلماء المتخصصين.',
+            followUps: [],
+            webSources,
+            searchUsed: useSearch && !searchFallbackUsed,
+            searchFallbackUsed,
+          },
+        },
+      };
+    }
+    return {
+      ok: false,
+      status: 502,
+      error: 'تعذّر إخراج الإجابة الآن. يرجى إعادة المحاولة.',
+    };
+  }
+
+  const str = (v: unknown, fb = '') => (typeof v === 'string' && v.trim() ? v.trim() : fb);
+  const arr = (v: unknown, max = 5) =>
+    Array.isArray(v)
+      ? v.filter((x): x is string => typeof x === 'string' && x.trim().length > 0).map((x) => x.trim()).slice(0, max)
+      : [];
+
+  const rawStatus = str(parsed.verificationStatus, 'verified_medium');
+  const verificationStatus: SmartAssistantResponse['verificationStatus'] =
+    rawStatus === 'verified_high' ||
+    rawStatus === 'verified_medium' ||
+    rawStatus === 'needs_review' ||
+    rawStatus === 'caution_weak'
+      ? rawStatus
+      : 'verified_medium';
+
+  const defaultLabelByStatus: Record<SmartAssistantResponse['verificationStatus'], string> = {
+    verified_high: 'موثّق ومتحقق منه',
+    verified_medium: 'مرجّح / فيه خلاف معتبر',
+    needs_review: 'يحتاج مراجعة متخصصة',
+    caution_weak: 'تنبيه: ضعيف أو غير دقيق',
+  };
+
+  const webSources = useSearch && !searchFallbackUsed ? extractWebCitations(interaction) : [];
+
+  return {
+    ok: true,
+    status: 200,
+    data: {
+      result: {
+        answer: str(parsed.answer),
+        verificationStatus,
+        verificationLabel: str(parsed.verificationLabel, defaultLabelByStatus[verificationStatus]),
+        checkedPoints: arr(parsed.checkedPoints, 4),
+        sourcesMentioned: arr(parsed.sourcesMentioned, 6),
+        authenticAlternative: str(parsed.authenticAlternative) || undefined,
+        caveat: str(
+          parsed.caveat,
+          'هذه الإجابة مساعدة علمية وليست فتوى شرعية ملزمة؛ يُنصح بمراجعة أهل العلم أو دار الإفتاء في النوازل والأحوال الخاصة.'
+        ),
+        followUps: arr(parsed.followUps, 3),
+        webSources,
+        searchUsed: useSearch && !searchFallbackUsed,
+        searchFallbackUsed,
+      },
+    },
+  };
+}
+
 

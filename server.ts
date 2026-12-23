@@ -10,6 +10,7 @@ import {
   generateKhutbahCore,
   isGeminiConfigured,
   refineKhutbahCore,
+  smartAssistantCore,
   speakTextCore,
   transcribeAudioCore,
   verifyHadithCore,
@@ -143,6 +144,21 @@ async function startServer() {
       return;
     }
     const result = await assistAiCore((req.body || {}) as Record<string, unknown>);
+    if (!result.ok) {
+      res.status(result.status).json({ error: result.error });
+      return;
+    }
+    res.json(result.data);
+  });
+
+  app.post('/api/khutbah/assistant', async (req: Request, res: Response) => {
+    if (!checkRateLimitByKey(`smart:${getClientIp(req)}`, 24)) {
+      res.status(429).json({
+        error: 'وصلت للحد المسموح من طلبات المساعد الذكي في الدقيقة. يرجى الانتظار قليلاً.',
+      });
+      return;
+    }
+    const result = await smartAssistantCore((req.body || {}) as Record<string, unknown>);
     if (!result.ok) {
       res.status(result.status).json({ error: result.error });
       return;

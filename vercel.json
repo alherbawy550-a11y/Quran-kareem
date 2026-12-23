@@ -6,7 +6,7 @@
   },
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|src/|sw\\.js|manifest\\.webmanifest|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|favicon\\.ico).*)",
+      "source": "/((?!api/|assets/|src/|sw\\.js|manifest\\.webmanifest|robots\\.txt|sitemap\\.xml|icon\\.svg|apple-touch-icon\\.png|pwa-.*\\.png|favicon\\.ico).*)",
       "destination": "/index.html"
     }
   ],

@@ -58,6 +58,8 @@ import { PRAYER_CITIES, fetchPrayerTimesByCity, fetchPrayerTimesByCoords } from 
 import { PrayerTimingsData } from './types/app';
 import { Footer } from './components/Footer';
 import { ShareModal } from './components/ShareModal';
+import { SmartAssistantWidget } from './components/SmartAssistantWidget';
+import { applyRouteSeo } from './lib/seoHelper';
 import {
   MishkatShareTarget,
   parseInitialDeepLink,
@@ -413,6 +415,10 @@ function AppShell() {
     }
   }, [darkMode]);
 
+  useEffect(() => {
+    applyRouteSeo(activeTab);
+  }, [activeTab]);
+
   const handleNavigate = (tab: ActiveTab) => {
     setActiveTab(tab);
     updateBrowserDeepLink(tab);
@@ -569,6 +575,7 @@ function AppShell() {
       <OfflineIndicator />
 
       <ShareModal target={shareTarget} onClose={() => setShareTarget(null)} />
+      <SmartAssistantWidget activeTab={activeTab} />
 
       {reminderToast && (
         <div

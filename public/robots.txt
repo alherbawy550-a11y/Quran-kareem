@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+
+Sitemap: https://quran-kareem-sigma.vercel.app/sitemap.xml

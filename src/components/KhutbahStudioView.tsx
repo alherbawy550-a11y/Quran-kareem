@@ -26,6 +26,7 @@ import {
   SearchCheck,
   Share2,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Square,
   Trash2,
@@ -96,6 +97,8 @@ const REFINEMENT_ACTIONS = [
   { id: 'shorten', label: 'اختصار للتركيز' },
   { id: 'expand', label: 'توسيع وإثراء' },
   { id: 'more_evidence', label: 'تعزيز الأدلة والتخريج' },
+  { id: 'check_authenticity', label: 'فحص وتنقية الأدلة' },
+  { id: 'friday_hook', label: 'تقوية الافتتاحية والخاتمة' },
   { id: 'add_story', label: 'إضافة قصة ثابتة' },
   { id: 'youth_tone', label: 'أسلوب أقرب للشباب' },
   { id: 'diacritics', label: 'تشكيل الآيات والخطبة' },
@@ -116,7 +119,7 @@ const QUALITY_MODES: {
   {
     id: 'scholarly',
     label: 'رصين ومفصّل',
-    desc: 'تحرير أعمق للمحاور والأدلة والتخريج بأسلوب علمي خطابي.',
+    desc: 'تفكير أعمق وتحرير متأنٍ للمحاور والأدلة والتخريج بأسلوب علمي خطابي.',
     badge: 'عميق',
   },
   {
@@ -199,6 +202,18 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
   const [socialCopied, setSocialCopied] = useState(false);
   const [socialError, setSocialError] = useState<string | null>(null);
 
+  // Sermon AI Quality & Authenticity Audit state
+  const [auditLoading, setAuditLoading] = useState(false);
+  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditResult, setAuditResult] = useState<{
+    score: number;
+    readinessLabel: string;
+    summary: string;
+    strengths: string[];
+    issues: string[];
+    suggestions: string[];
+  } | null>(null);
+
   const [currentKhutbah, setCurrentKhutbah] = useState<KhutbahDocument | null>(null);
   const [savedList, setSavedList] = useState<KhutbahDocument[]>(() => {
     try {
@@ -271,6 +286,8 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
     setTtsError(null);
     setSocialPost(null);
     setSocialError(null);
+    setAuditResult(null);
+    setAuditError(null);
   }, [currentKhutbahId]);
 
   // Minbar live elapsed timer
@@ -499,6 +516,36 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
       setSocialError('تعذّر الاتصال بخدمة تجهيز المنشور.');
     } finally {
       setSocialLoading(false);
+    }
+  };
+
+  const handleAuditKhutbah = async () => {
+    if (!currentKhutbah || auditLoading) return;
+    setAuditError(null);
+    setAuditLoading(true);
+    try {
+      const res = await postKhutbahApi<{
+        audit?: {
+          score: number;
+          readinessLabel: string;
+          summary: string;
+          strengths: string[];
+          issues: string[];
+          suggestions: string[];
+        };
+      }>('/api/khutbah/assistant', {
+        action: 'audit_khutbah',
+        khutbah: currentKhutbah,
+      });
+      if (!res.ok || !res.data?.audit) {
+        setAuditError(res.error || 'تعذّر إتمام فحص الخطبة حالياً.');
+        return;
+      }
+      setAuditResult(res.data.audit);
+    } catch {
+      setAuditError('تعذّر الاتصال بخدمة تدقيق الخطبة الآن.');
+    } finally {
+      setAuditLoading(false);
     }
   };
 
@@ -1395,6 +1442,19 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     </button>
                     <button
                       type="button"
+                      disabled={auditLoading}
+                      onClick={() => void handleAuditKhutbah()}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#144535]/40 dark:border-[#2E7D63] bg-[#EFF6F2] dark:bg-[#13251E] text-[#144535] dark:text-[#84C9AF] text-xs font-semibold disabled:opacity-60"
+                    >
+                      {auditLoading ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <ShieldCheck className="w-3.5 h-3.5" />
+                      )}
+                      فحص جودة وتوثيق الخطبة (AI)
+                    </button>
+                    <button
+                      type="button"
                       onClick={() => window.print()}
                       className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-xs text-[#5C615B] dark:text-[#A9B1A9]"
                       title="طباعة"
@@ -1571,6 +1631,88 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                         <ExternalLink className="w-3.5 h-3.5" />
                         مشاركة عبر واتساب
                       </a>
+                    </div>
+                  </div>
+                )}
+
+                {/* AI Quality & Authenticity Audit Report Card */}
+                {auditError && (
+                  <p className="text-[11px] text-red-700 dark:text-red-300">{auditError}</p>
+                )}
+                {auditResult && (
+                  <div className="rounded-xl border border-[#144535]/35 dark:border-[#2E7D63]/60 bg-white dark:bg-[#17211C] p-4 sm:p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-12 h-12 rounded-xl bg-[#144535] dark:bg-[#2E7D63] text-white flex flex-col items-center justify-center shrink-0">
+                          <span className="text-base font-bold leading-none">{auditResult.score}</span>
+                          <span className="text-[9px] text-white/80">/ 100</span>
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5 text-xs font-bold text-[#144535] dark:text-[#84C9AF]">
+                            <ShieldCheck className="w-4 h-4" />
+                            تقرير تدقيق الخطبة قبل المنبر
+                          </div>
+                          <div className="text-[11px] font-semibold text-[#8A6A2F] dark:text-[#E4C98B] mt-0.5">
+                            {auditResult.readinessLabel}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setAuditResult(null)}
+                        className="text-[#5C615B] hover:text-[#1B1E1C] dark:hover:text-white"
+                        aria-label="إغلاق تقرير الفحص"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    {auditResult.summary && (
+                      <p className="text-xs sm:text-sm leading-relaxed text-[#303632] dark:text-[#E2DFD7]">
+                        {auditResult.summary}
+                      </p>
+                    )}
+
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                      {auditResult.strengths.length > 0 && (
+                        <div className="rounded-lg bg-[#EFF6F2] dark:bg-[#13251E] border border-[#CFE0D6] dark:border-[#244437] p-3 space-y-1.5">
+                          <h5 className="font-bold text-[#144535] dark:text-[#84C9AF] flex items-center gap-1">
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            نقاط القوة
+                          </h5>
+                          <ul className="space-y-1 text-[#2A332E] dark:text-[#DCE6DF] list-disc pr-4">
+                            {auditResult.strengths.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {auditResult.issues.length > 0 && (
+                        <div className="rounded-lg bg-amber-50 dark:bg-[#231B0E] border border-amber-200 dark:border-amber-800/60 p-3 space-y-1.5">
+                          <h5 className="font-bold text-amber-800 dark:text-amber-300 flex items-center gap-1">
+                            <AlertTriangle className="w-3.5 h-3.5" />
+                            تنبيهات تستحق المراجعة
+                          </h5>
+                          <ul className="space-y-1 text-amber-950 dark:text-amber-100 list-disc pr-4">
+                            {auditResult.issues.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+                      {auditResult.suggestions.length > 0 && (
+                        <div className="rounded-lg bg-[#FAF7F0] dark:bg-[#121B17] border border-[#E5DFD3] dark:border-[#26352E] p-3 space-y-1.5">
+                          <h5 className="font-bold text-[#7A5C24] dark:text-[#E4C98B] flex items-center gap-1">
+                            <Lightbulb className="w-3.5 h-3.5" />
+                            مقترحات للارتقاء
+                          </h5>
+                          <ul className="space-y-1 text-[#303632] dark:text-[#E2DFD7] list-disc pr-4">
+                            {auditResult.suggestions.map((item, idx) => (
+                              <li key={idx}>{item}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   </div>
                 )}
