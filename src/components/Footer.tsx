@@ -82,7 +82,7 @@ export const Footer: React.FC<FooterProps> = () => {
                 Powered by
               </span>
 
-              <span className="relative z-10 font-serif text-lg sm:text-2xl font-extrabold tracking-[0.03em] bg-gradient-to-r from-[#5E4109] via-[#A97B19] to-[#5E4109] dark:from-[#FFF0B8] dark:via-[#D4AF37] dark:to-[#F7DF8A] bg-clip-text text-transparent drop-shadow-[0_1px_0_rgba(255,255,255,0.45)] dark:drop-shadow-[0_2px_10px_rgba(212,175,55,0.28)]">
+              <span className="relative z-10 font-serif text-lg sm:text-2xl font-extrabold tracking-[0.03em] gold-name-live bg-gradient-to-r from-[#5A3D08] via-[#C89624] via-50% to-[#5A3D08] dark:from-[#FFF3C4] dark:via-[#D4AF37] dark:to-[#FFF0B3] bg-clip-text text-transparent">
                 Mohamed Ramadan Alherbawy
               </span>
 

@@ -174,7 +174,10 @@ function formatTimeShort(ts: number): string {
 }
 
 /** Custom Islamic geometric emblem: 8-point octagonal seal framing a serene Mishkat lantern */
-const MishkatEmblemIcon: React.FC<{ className?: string }> = ({ className = 'w-6 h-6' }) => (
+const MishkatEmblemIcon: React.FC<{ className?: string; animated?: boolean }> = ({
+  className = 'w-6 h-6',
+  animated = false,
+}) => (
   <svg
     viewBox="0 0 32 32"
     fill="none"
@@ -182,28 +185,30 @@ const MishkatEmblemIcon: React.FC<{ className?: string }> = ({ className = 'w-6 
     className={className}
     aria-hidden="true"
   >
-    {/* Subtle octagonal frame */}
-    <rect
-      x="6"
-      y="6"
-      width="20"
-      height="20"
-      rx="2.5"
-      stroke="currentColor"
-      strokeWidth="1.25"
-      strokeOpacity="0.65"
-    />
-    <rect
-      x="6"
-      y="6"
-      width="20"
-      height="20"
-      rx="2.5"
-      transform="rotate(45 16 16)"
-      stroke="currentColor"
-      strokeWidth="1.25"
-      strokeOpacity="0.65"
-    />
+    {/* Rotating 8-point octagonal Islamic seal */}
+    <g className={animated ? 'assistant-ring-spin' : undefined}>
+      <rect
+        x="5.5"
+        y="5.5"
+        width="21"
+        height="21"
+        rx="2.5"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeOpacity="0.72"
+      />
+      <rect
+        x="5.5"
+        y="5.5"
+        width="21"
+        height="21"
+        rx="2.5"
+        transform="rotate(45 16 16)"
+        stroke="currentColor"
+        strokeWidth="1.25"
+        strokeOpacity="0.72"
+      />
+    </g>
     {/* Central lantern silhouette */}
     <path
       d="M16 9.2V11.2M13.5 11.2H18.5M14 11.2C12.3 13 11.7 15.2 12.2 17.6C12.6 19.3 14.1 20.6 16 20.6C17.9 20.6 19.4 19.3 19.8 17.6C20.3 15.2 19.7 13 18 11.2M13.4 20.6H18.6M14.4 22.4H17.6"
@@ -212,10 +217,11 @@ const MishkatEmblemIcon: React.FC<{ className?: string }> = ({ className = 'w-6 
       strokeLinecap="round"
       strokeLinejoin="round"
     />
-    {/* Soft flame core */}
+    {/* Warm glowing flame core */}
     <path
-      d="M16 13.7C15 15 14.8 16.4 15.4 17.2C15.7 17.6 16.3 17.6 16.6 17.2C17.2 16.4 17 15 16 13.7Z"
+      d="M16 13.4C14.85 14.9 14.65 16.5 15.35 17.35C15.7 17.8 16.3 17.8 16.65 17.35C17.35 16.5 17.15 14.9 16 13.4Z"
       fill="currentColor"
+      className={animated ? 'assistant-flame-flicker' : undefined}
     />
   </svg>
 );
@@ -593,29 +599,44 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
 
   return (
     <>
-      {/* Bespoke Floating Mishkat Seal Launcher — anchored strictly to the bottom-left corner edge */}
+      {/* Bespoke Animated Mishkat Seal Launcher — anchored strictly to the bottom-left corner edge */}
       {!open && (
         <div
-          className={`fixed left-3.5 sm:left-4 z-40 group transition-transform duration-200 ${
+          className={`fixed left-3.5 sm:left-4 z-40 group transition-all duration-200 ${
             hasAudioBar ? 'bottom-24' : 'bottom-4 sm:bottom-5'
           }`}
         >
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            aria-label="افتح مساعد مشكاة الذكي والتحقق من الإجابات"
-            className="w-12 h-12 rounded-2xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#192822] dark:hover:bg-[#1F312A] text-[#E8CE96] border border-[#C9A45C]/65 dark:border-[#C9A45C]/70 shadow-[0_8px_24px_-6px_rgba(12,35,27,0.48)] flex items-center justify-center transition-all duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FBF9F4] dark:focus-visible:ring-offset-[#101714]"
-          >
-            <MishkatEmblemIcon className="w-6 h-6 transition-transform duration-200 group-hover:scale-105" />
-          </button>
+          <div className="relative assistant-float">
+            {/* Soft breathing golden aura ring */}
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-0.5 rounded-2xl border border-[#C9A45C]/65 assistant-aura-pulse"
+            />
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              aria-label="افتح مساعد مشكاة الذكي والتحقق من الإجابات"
+              className="relative w-[52px] h-[52px] rounded-2xl bg-gradient-to-br from-[#195742] via-[#144535] to-[#0B2A20] hover:from-[#1E654D] hover:to-[#0F3629] dark:from-[#21362D] dark:via-[#172620] dark:to-[#0E1713] text-[#F2D99B] border border-[#C9A45C]/80 hover:border-[#F0D484] shadow-[0_10px_28px_-6px_rgba(12,35,27,0.58),0_0_18px_-6px_rgba(201,164,92,0.55)] hover:shadow-[0_14px_32px_-6px_rgba(12,35,27,0.65),0_0_24px_-4px_rgba(212,175,55,0.75)] flex items-center justify-center transition-all duration-300 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FBF9F4] dark:focus-visible:ring-offset-[#101714]"
+            >
+              {/* Tiny golden corner diamond accent */}
+              <span
+                aria-hidden="true"
+                className="absolute -top-1 -right-1 w-2.5 h-2.5 rotate-45 rounded-[2px] bg-gradient-to-br from-[#FFF2BF] to-[#C9972E] border border-[#144535] dark:border-[#101714] shadow-sm gold-spark"
+              />
+              <MishkatEmblemIcon
+                animated
+                className="w-7 h-7 transition-transform duration-300 group-hover:scale-110"
+              />
+            </button>
+          </div>
 
           {/* Hover tooltip positioned out of layout flow so it never pushes the icon toward center */}
           <span
             aria-hidden="true"
-            className="hidden sm:inline-block absolute left-full top-1/2 -translate-y-1/2 ml-2.5 pointer-events-none opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-150 px-2.5 py-1.5 rounded-lg bg-[#144535] dark:bg-[#192822] text-[#FBF9F4] dark:text-[#E8CE96] border border-[#C9A45C]/40 text-[11px] font-medium whitespace-nowrap shadow-md"
+            className="hidden sm:inline-block absolute left-full top-1/2 -translate-y-1/2 ml-2.5 pointer-events-none opacity-0 -translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all duration-200 px-3 py-1.5 rounded-lg bg-[#144535] dark:bg-[#192822] text-[#FBF9F4] dark:text-[#F2D99B] border border-[#C9A45C]/50 text-[11px] font-semibold whitespace-nowrap shadow-lg"
           >
             اسأل مشكاة
-            <span className="text-white/60 dark:text-[#A9B1A9] mr-1.5 font-normal">Ctrl+K</span>
+            <span className="text-white/65 dark:text-[#A9B1A9] mr-1.5 font-normal">Ctrl+K</span>
           </span>
         </div>
       )}

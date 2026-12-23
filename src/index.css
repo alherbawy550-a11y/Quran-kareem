@@ -156,13 +156,124 @@
   animation: gold-burst 550ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+@keyframes gold-text-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+@keyframes gold-name-float {
+  0%, 100% {
+    transform: translateY(0px) scale(1);
+    filter: drop-shadow(0 2px 6px rgba(184, 137, 46, 0.25));
+  }
+  50% {
+    transform: translateY(-2.5px) scale(1.02);
+    filter: drop-shadow(0 4px 14px rgba(212, 175, 55, 0.55));
+  }
+}
+
+.gold-name-live {
+  background-size: 260% 100%;
+  animation: gold-text-flow 4.5s ease-in-out infinite, gold-name-float 3.4s ease-in-out infinite;
+  display: inline-block;
+  will-change: transform, background-position;
+}
+
+.group:hover .gold-name-live {
+  animation: gold-text-flow 2s ease-in-out infinite, gold-name-float 1.9s ease-in-out infinite;
+}
+
+@keyframes assistant-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes assistant-ring-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes assistant-flame-flicker {
+  0%, 100% {
+    opacity: 0.92;
+    transform: scale(1);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.12, 1.18);
+  }
+  70% {
+    opacity: 0.85;
+    transform: scale(0.95, 1.04);
+  }
+}
+
+@keyframes assistant-aura-pulse {
+  0% {
+    transform: scale(0.95);
+    opacity: 0.55;
+  }
+  70%, 100% {
+    transform: scale(1.36);
+    opacity: 0;
+  }
+}
+
+.assistant-float {
+  animation: assistant-float 3.6s ease-in-out infinite;
+}
+
+.assistant-float:hover {
+  animation-play-state: paused;
+}
+
+.assistant-ring-spin {
+  transform-box: view-box;
+  transform-origin: 16px 16px;
+  animation: assistant-ring-spin 18s linear infinite;
+}
+
+.group:hover .assistant-ring-spin {
+  animation-duration: 6s;
+}
+
+.assistant-flame-flicker {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: assistant-flame-flicker 2.2s ease-in-out infinite;
+}
+
+.assistant-aura-pulse {
+  animation: assistant-aura-pulse 3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-ripple-ring,
   .gold-signature-card,
   .gold-signature-card::before,
   .gold-spark,
   .gold-spark-delay,
-  .animate-gold-burst {
+  .animate-gold-burst,
+  .gold-name-live,
+  .assistant-float,
+  .assistant-ring-spin,
+  .assistant-flame-flicker,
+  .assistant-aura-pulse {
     animation: none;
   }
 }
