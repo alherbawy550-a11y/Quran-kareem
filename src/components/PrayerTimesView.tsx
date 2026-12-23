@@ -27,6 +27,8 @@ import {
   ADHAN_VOICES,
   AdhanVoiceId,
   AlertPrayerKey,
+  DHIKR_VOICES,
+  DhikrVoiceId,
   PRAYER_AR_LABELS,
   PRAYER_CACHE_STORAGE_KEY,
   PRAYER_CALC_METHODS,
@@ -48,6 +50,7 @@ import {
   loadSalawatSettings,
   playAdhanAudio,
   playSalawatChime,
+  prefetchDhikrAudio,
   savePrayerAlertSettings,
   savePrayerCalcPrefs,
   saveSalawatSettings,
@@ -287,12 +290,24 @@ export const PrayerTimesView: React.FC = () => {
     unlockMishkatAudio();
     const msg =
       salawat.mode === 'adhkar'
-        ? 'سبحان الله وبحمده، سبحان الله العظيم، لا إله إلا الله وحده لا شريك له'
-        : 'اللهم صلِّ وسلِّم على نبينا محمد، سبحان الله وبحمده سبحان الله العظيم';
-    showTempToast(`تجربة النطق: ${msg}`);
-    if (salawat.chimeEnabled) playSalawatChime();
+        ? 'سُبْحَانَ اللَّهِ وَبِحَمْدِهِ، سُبْحَانَ اللَّهِ الْعَظِيمِ، لَا إِلَهَ إِلَّا اللَّهُ وَحْدَهُ لَا شَرِيكَ لَهُ.'
+        : 'اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ، سُبْحَانَ اللَّهِ وَبِحَمْدِهِ سُبْحَانَ اللَّهِ الْعَظِيمِ.';
+    const chosenVoiceLabel = DHIKR_VOICES.find((v) => v.id === salawat.voiceId)?.label || '';
+    showTempToast(`جارٍ تشغيل التجربة (${chosenVoiceLabel})...`);
+    if (salawat.chimeEnabled) {
+      playSalawatChime();
+      await new Promise((r) => window.setTimeout(r, 680));
+    }
     if (salawat.voiceEnabled) {
-      await speakDhikrArabic(msg);
+      const mode = await speakDhikrArabic(msg, {
+        voiceId: salawat.voiceId,
+        volume: salawat.voiceVolume,
+      });
+      if (mode === 'server') {
+        showTempToast(`يعمل الآن بالصوت الهادئ (${chosenVoiceLabel}) ✓`);
+      } else if (mode === 'browser') {
+        showTempToast('تم التشغيل بالصوت الاحتياطي للجهاز لعدم توفر الاتصال حالياً.');
+      }
     }
     await sendMishkatNotification('صلِّ على النبي ﷺ والأذكار — مشكاة', msg, 'mishkat-salawat-test');
   };
@@ -1217,6 +1232,66 @@ export const PrayerTimesView: React.FC = () => {
               </div>
             </div>
 
+            {/* Voice Persona & Volume Controls */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70">
+              <div className="md:col-span-2 space-y-1.5">
+                <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9]">
+                  صوت قراءة الأذكار والصلاة على النبي ﷺ
+                </label>
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <select
+                    value={salawat.voiceId}
+                    onChange={(e) => {
+                      const nextVoice = e.target.value as DhikrVoiceId;
+                      updateSalawat({ ...salawat, voiceId: nextVoice });
+                      prefetchDhikrAudio(
+                        'اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ، وَعَلَى آلِهِ وَصَحْبِهِ أَجْمَعِينَ.',
+                        nextVoice
+                      );
+                    }}
+                    className="flex-1 px-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#101714] text-[#1B1E1C] dark:text-[#F2EFE9]"
+                  >
+                    {DHIKR_VOICES.map((v) => (
+                      <option key={v.id} value={v.id}>
+                        {v.label} — {v.subtitle}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlockMishkatAudio();
+                      void speakDhikrArabic(
+                        'اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبِيِّنَا مُحَمَّدٍ، وَعَلَى آلِهِ وَصَحْبِهِ أَجْمَعِينَ.',
+                        { voiceId: salawat.voiceId, volume: salawat.voiceVolume }
+                      );
+                    }}
+                    className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg border border-[#C9A45C] bg-[#C9A45C]/12 hover:bg-[#C9A45C]/25 text-[#7A5C24] dark:text-[#E4C98B] text-xs font-semibold shrink-0 whitespace-nowrap"
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    استمع للصوت
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <label className="block text-xs font-medium text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
+                  مستوى صوت التذكير: {Math.round(salawat.voiceVolume * 100)}%
+                </label>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={1}
+                  step={0.05}
+                  value={salawat.voiceVolume}
+                  onChange={(e) =>
+                    updateSalawat({ ...salawat, voiceVolume: Number(e.target.value) })
+                  }
+                  aria-label="مستوى صوت التذكير"
+                  className="w-full accent-[#144535] mt-2 cursor-pointer"
+                />
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E5DFD3]/70 dark:border-[#28362F]/70">
               <div className="flex flex-wrap items-center gap-4 text-xs text-[#1B1E1C] dark:text-[#F2EFE9]">
                 <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -1240,6 +1315,17 @@ export const PrayerTimesView: React.FC = () => {
                     className="w-4 h-4 accent-[#144535]"
                   />
                   نغمة تنبيه هادئة
+                </label>
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={salawat.pauseDuringVideo}
+                    onChange={() =>
+                      updateSalawat({ ...salawat, pauseDuringVideo: !salawat.pauseDuringVideo })
+                    }
+                    className="w-4 h-4 accent-[#144535]"
+                  />
+                  عدم مقاطعة التلاوة/الفيديو بالصوت
                 </label>
               </div>
 

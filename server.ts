@@ -121,7 +121,7 @@ async function startServer() {
   });
 
   app.post('/api/khutbah/speak', async (req: Request, res: Response) => {
-    if (!checkRateLimitByKey(`tts:${getClientIp(req)}`, 14)) {
+    if (!checkRateLimitByKey(`tts:${getClientIp(req)}`, 36)) {
       res.status(429).json({
         error: 'وصلت للحد المسموح من طلبات القراءة الصوتية في الدقيقة. يرجى الانتظار قليلاً.',
       });

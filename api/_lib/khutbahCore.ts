@@ -1262,6 +1262,15 @@ export async function chatKhutbahCore(
 }
 
 const ALLOWED_TTS_VOICES = new Set(['Charon', 'Kore', 'Puck', 'Fenrir', 'Zephyr']);
+const ALLOWED_TTS_LANGS = new Set(['ar-SA', 'ar-EG']);
+
+interface TtsCacheEntry {
+  audioBase64: string;
+  mimeType: string;
+  truncated: boolean;
+}
+const ttsServerCache = new Map<string, TtsCacheEntry>();
+const MAX_TTS_CACHE_ITEMS = 48;
 
 function trimAtBoundary(input: string, maxChars: number): { text: string; truncated: boolean } {
   const cleaned = input.replace(/\s+/g, ' ').trim();
@@ -1280,9 +1289,17 @@ function trimAtBoundary(input: string, maxChars: number): { text: string; trunca
   return { text: slice.slice(0, cut).trim(), truncated: true };
 }
 
+function writeTtsCache(key: string, entry: TtsCacheEntry) {
+  if (ttsServerCache.size >= MAX_TTS_CACHE_ITEMS) {
+    const oldest = ttsServerCache.keys().next().value;
+    if (oldest) ttsServerCache.delete(oldest);
+  }
+  ttsServerCache.set(key, entry);
+}
+
 export async function speakTextCore(
   rawBody: Record<string, unknown>
-): Promise<CoreResult<{ audioBase64: string; mimeType: string; truncated: boolean }>> {
+): Promise<CoreResult<{ audioBase64: string; mimeType: string; truncated: boolean; cached?: boolean }>> {
   const audioAi = getAudioGeminiClient();
   if (!audioAi) {
     return {
@@ -1300,16 +1317,29 @@ export async function speakTextCore(
 
   // Keep under Vercel's 4.5MB response payload limit (~950 chars ≈ 40-55s WAV).
   const { text, truncated } = trimAtBoundary(rawText, 950);
-  const requestedVoice = typeof rawBody.voice === 'string' ? rawBody.voice.trim() : 'Charon';
-  const voice = ALLOWED_TTS_VOICES.has(requestedVoice) ? requestedVoice : 'Charon';
+  const requestedVoice = typeof rawBody.voice === 'string' ? rawBody.voice.trim() : 'Fenrir';
+  const voice = ALLOWED_TTS_VOICES.has(requestedVoice) ? requestedVoice : 'Fenrir';
+  const requestedLang = typeof rawBody.language === 'string' ? rawBody.language.trim() : 'ar-SA';
+  const language = ALLOWED_TTS_LANGS.has(requestedLang) ? requestedLang : 'ar-SA';
   const rawStyle =
     typeof rawBody.style === 'string' && rawBody.style.trim()
-      ? rawBody.style.trim().slice(0, 140)
-      : 'خطيب عربي فصيح بصوت هادئ وقور واضح المخارج متمهل الإلقاء';
+      ? rawBody.style.trim().slice(0, 180)
+      : 'Warm, serene, natural native Arabic devotional voice with crisp classical articulation, gentle measured pace, soft breathing pauses, and deeply calm spiritual warmth.';
+  const preferStudio = rawBody.quality === 'studio' && text.length <= 360;
 
-  try {
+  const cacheKey = `${preferStudio ? 'studio' : 'lite'}|${language}|${voice}|${rawStyle}|${text}`;
+  const cachedEntry = ttsServerCache.get(cacheKey);
+  if (cachedEntry) {
+    return {
+      ok: true,
+      status: 200,
+      data: { ...cachedEntry, cached: true },
+    };
+  }
+
+  const runTts = async (model: 'gemini-3.8-flash-tts' | 'gemini-3.8-flash-lite-tts') => {
     const interaction = await audioAi.interactions.create({
-      model: 'gemini-3.8-flash-lite-tts',
+      model,
       input: [
         {
           type: 'text',
@@ -1324,13 +1354,36 @@ export async function speakTextCore(
       ],
       response_format: { type: 'audio' },
       generation_config: {
-        speech_config: [{ voice }],
+        speech_config: [{ language, voice }],
       },
       store: false,
     });
-
     const audioObj = (interaction as { output_audio?: { data?: string; mime_type?: string } })?.output_audio;
-    const audioBase64 = typeof audioObj?.data === 'string' ? audioObj.data : '';
+    return typeof audioObj?.data === 'string' ? audioObj.data : '';
+  };
+
+  try {
+    let audioBase64 = '';
+    if (preferStudio) {
+      try {
+        audioBase64 = await runTts('gemini-3.8-flash-tts');
+      } catch (studioErr) {
+        console.warn('Studio TTS failed, falling back to lite TTS:', studioErr);
+      }
+    }
+    if (!audioBase64) {
+      try {
+        audioBase64 = await runTts('gemini-3.8-flash-lite-tts');
+      } catch (firstErr) {
+        if (isTransientError(firstErr)) {
+          await sleep(600);
+          audioBase64 = await runTts('gemini-3.8-flash-lite-tts');
+        } else {
+          throw firstErr;
+        }
+      }
+    }
+
     if (!audioBase64) {
       return {
         ok: false,
@@ -1339,14 +1392,17 @@ export async function speakTextCore(
       };
     }
 
+    const entry: TtsCacheEntry = {
+      audioBase64,
+      mimeType: 'audio/wav',
+      truncated,
+    };
+    writeTtsCache(cacheKey, entry);
+
     return {
       ok: true,
       status: 200,
-      data: {
-        audioBase64,
-        mimeType: 'audio/wav',
-        truncated,
-      },
+      data: entry,
     };
   } catch (err) {
     console.error('Khutbah TTS error:', err);

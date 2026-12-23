@@ -35,6 +35,7 @@ import {
   incrementSalawatCount,
   isAdhanPlaying,
   isDhikrSpeaking,
+  isVideoPlayingNow,
   loadLastSalawatFiredAt,
   loadPrayerAlertSettings,
   loadPrayerCalcPrefs,
@@ -45,6 +46,7 @@ import {
   playAdhanAudio,
   playSalawatChime,
   playSoftAdhanChime,
+  prefetchDhikrAudio,
   saveLastSalawatFiredAt,
   sendMishkatNotification,
   speakDhikrArabic,
@@ -335,13 +337,25 @@ function AppShell() {
           saveLastSalawatFiredAt(Date.now());
           const picked = pickNextDhikrPhrase(salawat.mode, salawatIdxRef.current);
           salawatIdxRef.current += 1;
-          if (salawat.chimeEnabled && !isAdhanPlaying()) playSalawatChime();
-          if (salawat.voiceEnabled && !isAdhanPlaying()) {
+          const suppressVoiceForVideo = salawat.pauseDuringVideo && isVideoPlayingNow();
+          if (salawat.chimeEnabled && !isAdhanPlaying() && !suppressVoiceForVideo) {
+            playSalawatChime();
+          }
+          if (salawat.voiceEnabled && !isAdhanPlaying() && !suppressVoiceForVideo) {
+            // Wait cleanly until the gentle chime finishes decaying so voice never clashes or cuts
             window.setTimeout(() => {
-              void speakDhikrArabic(picked.text);
-            }, salawat.chimeEnabled ? 300 : 0);
+              void speakDhikrArabic(picked.text, {
+                voiceId: salawat.voiceId,
+                volume: salawat.voiceVolume,
+              });
+            }, salawat.chimeEnabled ? 680 : 0);
           }
           triggerReminder(picked.text, picked.kind);
+          // Silently pre-fetch the NEXT phrase so the upcoming reminder plays instantly with zero lag
+          if (salawat.voiceEnabled) {
+            const upcoming = pickNextDhikrPhrase(salawat.mode, salawatIdxRef.current);
+            window.setTimeout(() => prefetchDhikrAudio(upcoming.text, salawat.voiceId), 4000);
+          }
         }
       }
     };
@@ -349,6 +363,12 @@ function AppShell() {
     const init = async () => {
       await checkPrayerCache();
       checkRemindersAndPrayers();
+      // Warm up the first scheduled dhikr phrase in the background for instant smooth playback
+      const initialSalawat = loadSalawatSettings();
+      if (initialSalawat.enabled && initialSalawat.voiceEnabled) {
+        const firstPhrase = pickNextDhikrPhrase(initialSalawat.mode, salawatIdxRef.current);
+        window.setTimeout(() => prefetchDhikrAudio(firstPhrase.text, initialSalawat.voiceId), 2500);
+      }
     };
     void init();
 

@@ -26,7 +26,7 @@ export default async function handler(req: VercelReq, res: VercelRes) {
     res.status(405).json({ error: 'طريقة الطلب غير مدعومة.' });
     return;
   }
-  if (!checkRateLimitByKey(`tts:${getClientKey(req)}`, 14)) {
+  if (!checkRateLimitByKey(`tts:${getClientKey(req)}`, 36)) {
     res.status(429).json({
       error: 'وصلت للحد المسموح من طلبات القراءة الصوتية في الدقيقة. يرجى الانتظار قليلاً.',
     });

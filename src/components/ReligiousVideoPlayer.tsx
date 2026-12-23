@@ -5,12 +5,15 @@ import {
   Circle,
   Columns2,
   Gauge,
+  Headphones,
+  Heart,
   ListVideo,
   Maximize2,
   Minimize2,
   Moon,
   Pause,
   Play,
+  Repeat,
   RotateCcw,
   RotateCw,
   Search,
@@ -24,8 +27,14 @@ import {
 } from 'lucide-react';
 import { VideoLessonItem } from '../types/app';
 import { FEATURED_IMAGE_PATHS } from '../lib/quranApi';
+import { setVideoPlayingState } from '../lib/prayerAlerts';
 import { safeJsonParse, sanitizeYoutubeId } from '../lib/security';
 import { MishkatShareTarget } from '../lib/shareHelper';
+import {
+  normalizeArabicSearch,
+  recordVideoHistory,
+  saveVideoPosition,
+} from '../lib/videoLibrary';
 
 interface YTPlayerInstance {
   destroy: () => void;
@@ -93,6 +102,8 @@ interface ReligiousVideoPlayerProps {
   categoryLabel: string;
   isDone: boolean;
   onToggleDone: () => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: () => void;
   onSelectVideo: (id: string) => void;
   onGetCategoryLabel: (cat: VideoLessonItem['category']) => string;
   completedLessons: Record<string, boolean>;
@@ -208,18 +219,8 @@ function readPositions(): Record<string, number> {
   }
 }
 
-function savePosition(videoId: string, timeSec: number) {
-  try {
-    const map = readPositions();
-    if (timeSec < 5) {
-      delete map[videoId];
-    } else {
-      map[videoId] = Math.floor(timeSec);
-    }
-    localStorage.setItem(POS_STORAGE_KEY, JSON.stringify(map));
-  } catch {
-    // ignore storage errors
-  }
+function savePosition(videoId: string, timeSec: number, durationSec?: number) {
+  saveVideoPosition(videoId, timeSec, durationSec);
 }
 
 function readAllNotes(): Record<string, VideoTimestampNote[]> {
@@ -254,6 +255,8 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   categoryLabel,
   isDone,
   onToggleDone,
+  isFavorite = false,
+  onToggleFavorite,
   onSelectVideo,
   onGetCategoryLabel,
   completedLessons,
@@ -281,6 +284,8 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
   const [autoNext, setAutoNext] = useState(true);
+  const [loopOne, setLoopOne] = useState(false);
+  const [audioOnlyDim, setAudioOnlyDim] = useState(false);
   const [theaterMode, setTheaterMode] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [showSpeedMenu, setShowSpeedMenu] = useState(false);
@@ -310,15 +315,21 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   const queueProgressPct = queue.length > 0 ? Math.round((queueCompletedCount / queue.length) * 100) : 0;
 
   const filteredQueue = useMemo(() => {
-    const q = queueFilter.trim().toLowerCase();
+    const q = normalizeArabicSearch(queueFilter);
     if (!q) return queue;
-    return queue.filter(
-      (item) =>
-        item.title.toLowerCase().includes(q) ||
-        item.instructor.toLowerCase().includes(q) ||
-        onGetCategoryLabel(item.category).toLowerCase().includes(q)
-    );
+    return queue.filter((item) => {
+      const hay = normalizeArabicSearch(
+        `${item.title} ${item.instructor} ${item.durationLabel} ${onGetCategoryLabel(item.category)}`
+      );
+      return hay.includes(q);
+    });
   }, [queue, queueFilter, onGetCategoryLabel]);
+
+  // Keep global video playing flag synced so Salawat reminders can honor pauseDuringVideo
+  useEffect(() => {
+    setVideoPlayingState(isPlaying);
+    return () => setVideoPlayingState(false);
+  }, [isPlaying]);
 
   useEffect(() => {
     sleepTimerModeRef.current = sleepMode;
@@ -409,6 +420,12 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
   }, [sleepMode]);
 
   const handleVideoEnded = useCallback(() => {
+    if (loopOne && playerRef.current) {
+      playerRef.current.seekTo(0, true);
+      playerRef.current.playVideo();
+      setCurrentTime(0);
+      return;
+    }
     savePosition(video.id, 0);
     setSavedResumeSec(0);
     if (!isDone) {
@@ -416,13 +433,14 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
     }
     if (sleepTimerModeRef.current === 'end') {
       setSleepMode(0);
+      setAudioOnlyDim(false);
       return;
     }
     if (autoNext && nextVideo) {
       setHasStarted(true);
       onSelectVideo(nextVideo.id);
     }
-  }, [autoNext, isDone, nextVideo, onSelectVideo, onToggleDone, video.id]);
+  }, [autoNext, isDone, loopOne, nextVideo, onSelectVideo, onToggleDone, video.id]);
 
   const handleVideoEndedRef = useRef(handleVideoEnded);
   useEffect(() => {
@@ -493,6 +511,7 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
                 setIsPlaying(true);
                 setIsBuffering(false);
                 setDuration(event.target.getDuration() || 0);
+                recordVideoHistory(video.id);
               } else if (state === YT.PlayerState.PAUSED) {
                 setIsPlaying(false);
                 setIsBuffering(false);
@@ -548,7 +567,7 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
         }
         if (Math.abs(t - lastSavedSecRef.current) >= 5 && d > 0 && t < d - 10) {
           lastSavedSecRef.current = t;
-          savePosition(video.id, t);
+          savePosition(video.id, t, d);
         }
       } catch {
         // ignore transient player read issues
@@ -773,6 +792,46 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
             </div>
           )}
 
+          {/* Calm Audio / Sleep Screen Overlay (keeps audio playing without bright glare) */}
+          {hasStarted && audioOnlyDim && !embedError && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center p-6 text-center bg-[radial-gradient(circle_at_50%_30%,#173B2E_0%,#0A1511_65%,#050A08_100%)] text-[#F2EFE9]">
+              <div className="space-y-3 max-w-md">
+                <div className="w-16 h-16 mx-auto rounded-full bg-[#C9A45C]/15 border border-[#C9A45C]/45 flex items-center justify-center">
+                  <Moon className="w-7 h-7 text-[#E4C98B]" />
+                </div>
+                <p className="text-[11px] font-medium text-[#E4C98B]">
+                  وضع الاستماع الهادئ قبل النوم · {categoryLabel}
+                </p>
+                <h3 className="font-serif-ar text-xl sm:text-2xl font-bold text-white leading-snug">
+                  {video.title}
+                </h3>
+                <p className="text-xs text-[#C8D4CE]">{video.instructor}</p>
+                {sleepRemainingSec > 0 && (
+                  <p className="text-xs text-[#E4C98B] tabular-nums">
+                    إيقاف تلقائي بعد {formatSeconds(sleepRemainingSec)}
+                  </p>
+                )}
+                <div className="flex items-center justify-center gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#C9A45C] text-[#0B1712] text-xs font-semibold hover:bg-[#DBB976]"
+                  >
+                    {isPlaying ? <Pause className="w-3.5 h-3.5 fill-current" /> : <Play className="w-3.5 h-3.5 fill-current" />}
+                    {isPlaying ? 'إيقاف مؤقت' : 'استكمال الاستماع'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAudioOnlyDim(false)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-white/25 text-xs text-white hover:bg-white/10"
+                  >
+                    إظهار الصورة
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Serene Cinema Poster Cover before start */}
           {!hasStarted && !embedError && (
             <div className="absolute inset-0 z-20 overflow-hidden">
@@ -780,12 +839,14 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
                 src={FEATURED_IMAGE_PATHS.lanternNight}
                 alt=""
                 aria-hidden="true"
+                referrerPolicy="no-referrer"
                 className="absolute inset-0 w-full h-full object-cover opacity-35 scale-105 blur-[1px]"
               />
               {safeVideoId && (
                 <img
                   src={`https://img.youtube.com/vi/${safeVideoId}/hqdefault.jpg`}
                   alt={video.title}
+                  referrerPolicy="no-referrer"
                   className="absolute inset-0 w-full h-full object-cover opacity-65 mix-blend-luminosity sm:mix-blend-normal"
                 />
               )}
@@ -1100,6 +1161,32 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
                       )}
                     </div>
 
+                    {/* Single Loop Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => setLoopOne((v) => !v)}
+                      title={loopOne ? 'إيقاف تكرار المقطع' : 'تكرار هذا المقطع'}
+                      aria-label={loopOne ? 'إيقاف التكرار' : 'تكرار المقطع'}
+                      className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors ${
+                        loopOne ? 'bg-[#C9A45C]/25 text-[#F4DDA8]' : 'text-white/85 hover:bg-white/10'
+                      }`}
+                    >
+                      <Repeat className="w-3.5 h-3.5" />
+                    </button>
+
+                    {/* Calm Audio / Sleep Screen Toggle */}
+                    <button
+                      type="button"
+                      onClick={() => setAudioOnlyDim((v) => !v)}
+                      title={audioOnlyDim ? 'إظهار الفيديو' : 'وضع الاستماع الهادئ (تعتيم الشاشة قبل النوم)'}
+                      aria-label="وضع الاستماع الهادئ"
+                      className={`w-8 h-8 rounded-lg inline-flex items-center justify-center transition-colors ${
+                        audioOnlyDim ? 'bg-[#C9A45C]/25 text-[#F4DDA8]' : 'text-white/85 hover:bg-white/10'
+                      }`}
+                    >
+                      <Headphones className="w-3.5 h-3.5" />
+                    </button>
+
                     {/* Theater Toggle */}
                     <button
                       type="button"
@@ -1176,6 +1263,21 @@ export const ReligiousVideoPlayer: React.FC<ReligiousVideoPlayerProps> = ({
                 <Bookmark className="w-3.5 h-3.5 text-[#8A6A2F] dark:text-[#C9A45C]" />
                 حفظ فائدة
               </button>
+
+              {onToggleFavorite && (
+                <button
+                  type="button"
+                  onClick={onToggleFavorite}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border text-xs font-medium transition-colors ${
+                    isFavorite
+                      ? 'border-[#C9A45C] bg-[#C9A45C]/15 text-[#7A5C24] dark:text-[#F4DDA8]'
+                      : 'border-[#E5DFD3] dark:border-[#2C3E36] text-[#1B1E1C] dark:text-[#E8E4DC] hover:bg-[#F3EFE6] dark:hover:bg-[#1E2B25]'
+                  }`}
+                >
+                  <Heart className={`w-3.5 h-3.5 ${isFavorite ? 'fill-current text-[#8A6A2F] dark:text-[#E4C98B]' : ''}`} />
+                  {isFavorite ? 'في المفضلة' : 'مفضلة'}
+                </button>
+              )}
 
               {onShare && (
                 <button
