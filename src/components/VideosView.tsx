@@ -3,6 +3,7 @@ import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import {
   CheckCircle2,
   Clock,
+  Headphones,
   Heart,
   LayoutGrid,
   List,
@@ -16,7 +17,9 @@ import {
   X,
 } from 'lucide-react';
 import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
+import { FULL_RECITATION_CATALOG } from '../data/surahRecitations';
 import { db } from '../lib/firebase';
+import { FEATURED_IMAGE_PATHS } from '../lib/quranApi';
 import { sanitizeYoutubeId } from '../lib/security';
 import { MishkatShareTarget } from '../lib/shareHelper';
 import {
@@ -32,6 +35,7 @@ import {
 } from '../lib/videoLibrary';
 import { AdminTab, VideoLessonItem } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
+import { AudioCinemaPlayer } from './AudioCinemaPlayer';
 import { ReligiousVideoPlayer } from './ReligiousVideoPlayer';
 import { VideoRequestModal } from './VideoRequestModal';
 
@@ -53,26 +57,41 @@ const QUICK_SEARCH_CHIPS = [
 
 type SpecialTab = 'all' | 'favorites' | 'history' | VideoLessonItem['category'];
 type SortOption = 'default' | 'unwatched' | 'completed' | 'title';
+type SourceFilter = 'all' | 'youtube' | 'audio';
+
+const AUDIO_BACKDROPS = [
+  FEATURED_IMAGE_PATHS.mosqueDawn,
+  FEATURED_IMAGE_PATHS.lanternNight,
+  FEATURED_IMAGE_PATHS.kaabaCalm,
+  FEATURED_IMAGE_PATHS.recitationAlcove,
+  FEATURED_IMAGE_PATHS.calligraphyArt,
+];
 
 interface VideosViewProps {
   onOpenAdmin?: (tab: AdminTab) => void;
   initialVideoId?: string;
   onShare?: (target: MishkatShareTarget) => void;
+  onOpenSurah?: (surahNumber: number) => void;
 }
 
 const VideoThumb: React.FC<{
-  youtubeId: string;
-  title: string;
+  video: VideoLessonItem;
   isSelected?: boolean;
   progressPct?: number;
   compact?: boolean;
-}> = ({ youtubeId, title, isSelected = false, progressPct = 0, compact = false }) => {
+}> = ({ video, isSelected = false, progressPct = 0, compact = false }) => {
   const [failed, setFailed] = useState(false);
-  const safeId = sanitizeYoutubeId(youtubeId);
+  const isAudio = video.sourceType === 'audio';
+  const safeId = isAudio ? '' : sanitizeYoutubeId(video.youtubeId);
 
   useEffect(() => {
     setFailed(false);
   }, [safeId]);
+
+  const audioBackdrop =
+    video.category === 'sleep'
+      ? FEATURED_IMAGE_PATHS.lanternNight
+      : AUDIO_BACKDROPS[(video.surahNumber || 1) % AUDIO_BACKDROPS.length];
 
   return (
     <div
@@ -80,10 +99,29 @@ const VideoThumb: React.FC<{
         compact ? 'w-32 sm:w-40 aspect-video rounded-lg' : 'aspect-video w-full'
       }`}
     >
-      {safeId && !failed ? (
+      {isAudio ? (
+        <>
+          <img
+            src={audioBackdrop}
+            alt={video.title}
+            loading="lazy"
+            className="w-full h-full object-cover opacity-55 transition-transform duration-300 group-hover:scale-105"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#081410]/90 via-[#0E281F]/45 to-[#081410]/30" />
+          <div className="absolute top-2 right-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#144535]/90 border border-[#C9A45C]/55 text-[#F4DC94] text-[10px] font-semibold">
+            <Headphones className="w-3 h-3" />
+            تلاوة MP3
+          </div>
+          {!compact && video.surahNumber && (
+            <span className="absolute bottom-2 right-2.5 text-[11px] font-bold text-[#F4DC94]/95 tabular-nums">
+              سورة #{video.surahNumber}
+            </span>
+          )}
+        </>
+      ) : safeId && !failed ? (
         <img
           src={`https://img.youtube.com/vi/${safeId}/hqdefault.jpg`}
-          alt={title}
+          alt={video.title}
           loading="lazy"
           referrerPolicy="no-referrer"
           onError={() => setFailed(true)}
@@ -92,20 +130,24 @@ const VideoThumb: React.FC<{
       ) : (
         <div className="w-full h-full flex flex-col items-center justify-center p-2 text-center text-[#E4C98B]/80">
           <Video className={compact ? 'w-5 h-5 mb-1' : 'w-7 h-7 mb-1.5'} />
-          <span className="text-[10px] line-clamp-1 px-2 text-white/75">{title}</span>
+          <span className="text-[10px] line-clamp-1 px-2 text-white/75">{video.title}</span>
         </div>
       )}
 
       <div
         className={`absolute inset-0 transition-colors flex items-center justify-center ${
-          isSelected ? 'bg-black/40' : 'bg-black/25 group-hover:bg-black/40'
+          isSelected ? 'bg-black/35' : 'bg-black/15 group-hover:bg-black/35'
         }`}
       >
         <span
           className={`${
             compact ? 'w-9 h-9' : 'w-12 h-12'
           } rounded-full flex items-center justify-center transition-transform group-hover:scale-110 shadow-md ${
-            isSelected ? 'bg-[#C9A45C] text-[#101714]' : 'bg-white/95 text-[#144535]'
+            isSelected
+              ? 'bg-[#C9A45C] text-[#101714]'
+              : isAudio
+              ? 'bg-[#144535]/90 border border-[#C9A45C]/75 text-[#F4DC94]'
+              : 'bg-white/95 text-[#144535]'
           }`}
         >
           <Play className={`${compact ? 'w-4 h-4' : 'w-5 h-5'} fill-current mr-[-2px]`} />
@@ -128,15 +170,17 @@ export const VideosView: React.FC<VideosViewProps> = ({
   onOpenAdmin,
   initialVideoId,
   onShare,
+  onOpenSurah,
 }) => {
   const { isOwner, completedLessons, toggleLessonComplete } = useAuth();
   const [selectedCategory, setSelectedCategory] = useState<SpecialTab>('all');
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all');
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [selectedInstructor, setSelectedInstructor] = useState<string>('all');
   const [sortBy, setSortBy] = useState<SortOption>('default');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
-  const [visibleLimit, setVisibleLimit] = useState(18);
+  const [visibleLimit, setVisibleLimit] = useState(24);
   const [dynamicVideos, setDynamicVideos] = useState<VideoLessonItem[]>([]);
   const [requestModalOpen, setRequestModalOpen] = useState(false);
 
@@ -148,7 +192,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
   );
 
   const [activeVideoId, setActiveVideoId] = useState<string>(
-    initialVideoId || CURATED_VIDEOS[0]?.id || ''
+    initialVideoId || FULL_RECITATION_CATALOG[0]?.id || CURATED_VIDEOS[0]?.id || ''
   );
 
   useEffect(() => {
@@ -210,7 +254,16 @@ export const VideosView: React.FC<VideosViewProps> = ({
     };
   }, []);
 
-  const allVideos = useMemo(() => [...dynamicVideos, ...CURATED_VIDEOS], [dynamicVideos]);
+  const allVideos = useMemo(
+    () => [...dynamicVideos, ...CURATED_VIDEOS, ...FULL_RECITATION_CATALOG],
+    [dynamicVideos]
+  );
+
+  const youtubeCount = useMemo(
+    () => dynamicVideos.length + CURATED_VIDEOS.length,
+    [dynamicVideos]
+  );
+  const audioCount = FULL_RECITATION_CATALOG.length;
 
   const videoMap = useMemo(() => {
     const map = new Map<string, VideoLessonItem>();
@@ -284,6 +337,8 @@ export const VideosView: React.FC<VideosViewProps> = ({
       : null;
 
     let list = allVideos.filter((v) => {
+      if (sourceFilter === 'youtube' && v.sourceType === 'audio') return false;
+      if (sourceFilter === 'audio' && v.sourceType !== 'audio') return false;
       if (activeCollection && !activeCollection.match(v)) return false;
       if (selectedCategory === 'favorites' && !favoriteSet.has(v.id)) return false;
       if (selectedCategory === 'history' && !historyOrderMap.has(v.id)) return false;
@@ -323,6 +378,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
     return list;
   }, [
     allVideos,
+    sourceFilter,
     activeCollectionId,
     selectedCategory,
     selectedInstructor,
@@ -340,8 +396,8 @@ export const VideosView: React.FC<VideosViewProps> = ({
 
   // Reset pagination cleanly when filters change
   useEffect(() => {
-    setVisibleLimit(18);
-  }, [selectedCategory, activeCollectionId, selectedInstructor, searchQuery, sortBy]);
+    setVisibleLimit(24);
+  }, [selectedCategory, sourceFilter, activeCollectionId, selectedInstructor, searchQuery, sortBy]);
 
   const activeVideo =
     filteredVideos.find((v) => v.id === activeVideoId) ||
@@ -359,6 +415,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
 
   const hasActiveFilters =
     selectedCategory !== 'all' ||
+    sourceFilter !== 'all' ||
     activeCollectionId !== null ||
     selectedInstructor !== 'all' ||
     searchQuery.trim().length > 0 ||
@@ -402,6 +459,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
 
   const handleResetFilters = () => {
     setSelectedCategory('all');
+    setSourceFilter('all');
     setActiveCollectionId(null);
     setSelectedInstructor('all');
     setSearchQuery('');
@@ -427,7 +485,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
             الفيديوهات والتلاوات المرئية
           </h1>
           <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] tabular-nums">
-            {allVideos.length} فيديو وتلاوة · {completedCount} مكتمل · {favoriteIds.length} في المفضلة
+            {allVideos.length} تلاوة وفيديو ({youtubeCount} مرئي · {audioCount} سورة MP3 كاملة) · {completedCount} مكتمل · {favoriteIds.length} في المفضلة
           </p>
         </div>
 
@@ -461,22 +519,38 @@ export const VideosView: React.FC<VideosViewProps> = ({
         </div>
       </div>
 
-      {/* Main Custom Religious Video Player Stage */}
-      {activeVideo && (
-        <ReligiousVideoPlayer
-          video={activeVideo}
-          queue={filteredVideos.length > 0 ? filteredVideos : allVideos}
-          categoryLabel={getCategoryLabel(activeVideo.category)}
-          isDone={isDone}
-          onToggleDone={() => void toggleLessonComplete(activeVideo.id, 'videos')}
-          isFavorite={isActiveFav}
-          onToggleFavorite={() => handleToggleFavorite(activeVideo.id)}
-          onSelectVideo={selectVideoAndScroll}
-          onGetCategoryLabel={getCategoryLabel}
-          completedLessons={completedLessons}
-          onShare={onShare}
-        />
-      )}
+      {/* Main Custom Player Stage: Switches cleanly between Cinema MP3 Player & Religious Video Player */}
+      {activeVideo &&
+        (activeVideo.sourceType === 'audio' ? (
+          <AudioCinemaPlayer
+            video={activeVideo}
+            queue={filteredVideos.length > 0 ? filteredVideos : allVideos}
+            categoryLabel={getCategoryLabel(activeVideo.category)}
+            isDone={isDone}
+            onToggleDone={() => void toggleLessonComplete(activeVideo.id, 'videos')}
+            isFavorite={isActiveFav}
+            onToggleFavorite={() => handleToggleFavorite(activeVideo.id)}
+            onSelectVideo={selectVideoAndScroll}
+            onOpenSurah={onOpenSurah}
+            onGetCategoryLabel={getCategoryLabel}
+            completedLessons={completedLessons}
+            onShare={onShare}
+          />
+        ) : (
+          <ReligiousVideoPlayer
+            video={activeVideo}
+            queue={filteredVideos.length > 0 ? filteredVideos : allVideos}
+            categoryLabel={getCategoryLabel(activeVideo.category)}
+            isDone={isDone}
+            onToggleDone={() => void toggleLessonComplete(activeVideo.id, 'videos')}
+            isFavorite={isActiveFav}
+            onToggleFavorite={() => handleToggleFavorite(activeVideo.id)}
+            onSelectVideo={selectVideoAndScroll}
+            onGetCategoryLabel={getCategoryLabel}
+            completedLessons={completedLessons}
+            onShare={onShare}
+          />
+        ))}
 
       {/* Continue Watching Strip */}
       {continueWatchingVideos.length > 0 && (
@@ -499,8 +573,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
                 className="group text-right flex items-center gap-3 p-2.5 rounded-xl border border-[#E5DFD3] dark:border-[#28362F] bg-white dark:bg-[#17211C] hover:border-[#144535]/60 dark:hover:border-[#C9A45C]/60 transition-colors"
               >
                 <VideoThumb
-                  youtubeId={video.youtubeId}
-                  title={video.title}
+                  video={video}
                   isSelected={activeVideo?.id === video.id}
                   progressPct={pct}
                   compact
@@ -601,6 +674,44 @@ export const VideosView: React.FC<VideosViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <div className="inline-flex items-center p-1 rounded-xl bg-[#EFEAE0] dark:bg-[#101714] border border-[#E5DFD3] dark:border-[#28362F] text-[11px] font-medium">
+              <button
+                type="button"
+                onClick={() => setSourceFilter('all')}
+                className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap tabular-nums ${
+                  sourceFilter === 'all'
+                    ? 'bg-white dark:bg-[#1E2B25] text-[#144535] dark:text-[#E4C98B] shadow-sm font-semibold'
+                    : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                الكل ({allVideos.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourceFilter('audio')}
+                className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1 tabular-nums ${
+                  sourceFilter === 'audio'
+                    ? 'bg-white dark:bg-[#1E2B25] text-[#144535] dark:text-[#E4C98B] shadow-sm font-semibold'
+                    : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                <Headphones className="w-3 h-3" />
+                MP3 ({audioCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSourceFilter('youtube')}
+                className={`px-2.5 py-1.5 rounded-lg transition-colors whitespace-nowrap inline-flex items-center gap-1 tabular-nums ${
+                  sourceFilter === 'youtube'
+                    ? 'bg-white dark:bg-[#1E2B25] text-[#144535] dark:text-[#E4C98B] shadow-sm font-semibold'
+                    : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                }`}
+              >
+                <Video className="w-3 h-3" />
+                مرئي ({youtubeCount})
+              </button>
+            </div>
+
             <select
               value={selectedInstructor}
               onChange={(e) => setSelectedInstructor(e.target.value)}
@@ -809,8 +920,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
                 }`}
               >
                 <VideoThumb
-                  youtubeId={video.youtubeId}
-                  title={video.title}
+                  video={video}
                   isSelected={isSelected}
                   progressPct={progPct}
                 />
@@ -906,8 +1016,7 @@ export const VideosView: React.FC<VideosViewProps> = ({
                 }`}
               >
                 <VideoThumb
-                  youtubeId={video.youtubeId}
-                  title={video.title}
+                  video={video}
                   isSelected={isSelected}
                   progressPct={progPct}
                   compact
@@ -973,17 +1082,17 @@ export const VideosView: React.FC<VideosViewProps> = ({
         <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <button
             type="button"
-            onClick={() => setVisibleLimit((prev) => prev + 18)}
+            onClick={() => setVisibleLimit((prev) => prev + 36)}
             className="px-6 py-2.5 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-semibold transition-colors tabular-nums"
           >
-            عرض المزيد ({filteredVideos.length - visibleLimit} متبقٍ)
+            عرض المزيد (+36 · {filteredVideos.length - visibleLimit} متبقٍ)
           </button>
           <button
             type="button"
-            onClick={() => setVisibleLimit(filteredVideos.length)}
-            className="px-5 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+            onClick={() => setVisibleLimit((prev) => Math.min(filteredVideos.length, prev + 120))}
+            className="px-5 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] tabular-nums"
           >
-            عرض الكل ({filteredVideos.length})
+            تحميل +120
           </button>
         </div>
       )}

@@ -565,6 +565,7 @@ function AppShell() {
             onOpenAdmin={handleOpenAdmin}
             initialVideoId={deepLinkVideoId}
             onShare={setShareTarget}
+            onOpenSurah={handleOpenSurah}
           />
         )}
         {activeTab === 'library' && (

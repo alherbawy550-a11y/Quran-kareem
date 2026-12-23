@@ -190,6 +190,12 @@ export interface VideoLessonItem {
   durationLabel: string;
   description: string;
   isDynamic?: boolean;
+  sourceType?: 'youtube' | 'audio';
+  audioUrl?: string;
+  surahNumber?: number;
+  reciterId?: string;
+  revelationLabel?: 'مكية' | 'مدنية';
+  ayahCount?: number;
 }
 
 export interface VideoRequestRecord {

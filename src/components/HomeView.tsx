@@ -11,9 +11,11 @@ import { useAudio } from '../contexts/AudioContext';
 import { DAILY_HABITS, DAILY_VERSES, LESSONS, LIBRARY_FILES, PROPHETIC_DRINKS } from '../data/content';
 import { EXTRA_LESSONS } from '../data/extraLessons';
 import { CURATED_BOOKS, CURATED_VIDEOS } from '../data/mediaCatalog';
+import { FULL_RECITATION_CATALOG } from '../data/surahRecitations';
 import { SafeImage } from './SafeImage';
 
 const ALL_LESSONS_LIST = [...LESSONS, ...EXTRA_LESSONS];
+const TOTAL_MEDIA_COUNT = CURATED_VIDEOS.length + FULL_RECITATION_CATALOG.length;
 
 interface HomeViewProps {
   onNavigate: (tab: ActiveTab) => void;
@@ -190,7 +192,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
                 className="inline-flex items-center gap-2 px-4 py-3 rounded-lg text-[#144535] dark:text-[#C9A45C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] text-sm font-medium transition-colors whitespace-nowrap"
               >
                 <Video className="w-4 h-4" />
-                الدروس المرئية ({CURATED_VIDEOS.length})
+                التلاوات والفيديوهات ({TOTAL_MEDIA_COUNT})
               </button>
             </div>
             {nextPrayerBanner && (
@@ -407,7 +409,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
               />
             </button>
             <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1.5 tabular-nums">
-              {CURATED_VIDEOS.length} فيديو · {CURATED_BOOKS.length} كتاب ومصحف · {LIBRARY_FILES.length} ملف
+              {TOTAL_MEDIA_COUNT} تلاوة وفيديو · {CURATED_BOOKS.length} كتاب ومصحف · {LIBRARY_FILES.length} ملف
             </p>
             <h3 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] mb-2">
               المكتبة والكتب والدروس المرئية

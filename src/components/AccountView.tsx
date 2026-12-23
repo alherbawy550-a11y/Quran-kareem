@@ -15,10 +15,12 @@ import { useAuth } from '../contexts/AuthContext';
 import { LESSONS } from '../data/content';
 import { EXTRA_LESSONS } from '../data/extraLessons';
 import { CURATED_VIDEOS, VIDEO_CATEGORIES } from '../data/mediaCatalog';
+import { FULL_RECITATION_CATALOG } from '../data/surahRecitations';
 import { ActiveTab, AdminTab } from '../types/app';
 import { AccountToolsSection } from './AccountToolsSection';
 
 const ALL_LESSONS_LIST = [...LESSONS, ...EXTRA_LESSONS];
+const ALL_MEDIA_LIST = [...CURATED_VIDEOS, ...FULL_RECITATION_CATALOG];
 
 interface AccountViewProps {
   onOpenSurah: (surahNumber: number) => void;
@@ -54,7 +56,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const [savingName, setSavingName] = useState(false);
 
   const completedVideoItems = useMemo(
-    () => CURATED_VIDEOS.filter((v) => Boolean(completedLessons[v.id])),
+    () => ALL_MEDIA_LIST.filter((v) => Boolean(completedLessons[v.id])),
     [completedLessons]
   );
 
@@ -66,8 +68,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
   const categoryBreakdown = useMemo(() => {
     return VIDEO_CATEGORIES.filter((c) => c.id !== 'all')
       .map((cat) => {
-        const total = CURATED_VIDEOS.filter((v) => v.category === cat.id).length;
-        const done = CURATED_VIDEOS.filter(
+        const total = ALL_MEDIA_LIST.filter((v) => v.category === cat.id).length;
+        const done = ALL_MEDIA_LIST.filter(
           (v) => v.category === cat.id && Boolean(completedLessons[v.id])
         ).length;
         return {
@@ -130,8 +132,8 @@ export const AccountView: React.FC<AccountViewProps> = ({
 
   const khatmaPct = Math.round((completedJuz.length / 30) * 100);
   const videosPct =
-    CURATED_VIDEOS.length > 0
-      ? Math.round((completedVideoItems.length / CURATED_VIDEOS.length) * 100)
+    ALL_MEDIA_LIST.length > 0
+      ? Math.round((completedVideoItems.length / ALL_MEDIA_LIST.length) * 100)
       : 0;
   const lessonsPct =
     ALL_LESSONS_LIST.length > 0
@@ -248,7 +250,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
         <div className="bg-white dark:bg-[#17211C] p-5">
           <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">الفيديوهات المكتملة</div>
           <div className="text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
-            {completedVideoItems.length} / {CURATED_VIDEOS.length}
+            {completedVideoItems.length} / {ALL_MEDIA_LIST.length}
           </div>
           <div className="text-[11px] text-[#8A6A2F] dark:text-[#C9A45C] mt-1 tabular-nums">
             {videosPct}% مشاهدة
@@ -320,7 +322,7 @@ export const AccountView: React.FC<AccountViewProps> = ({
             },
             {
               title: 'الفيديوهات والتلاوات المكتملة',
-              value: `${completedVideoItems.length} من ${CURATED_VIDEOS.length}`,
+              value: `${completedVideoItems.length} من ${ALL_MEDIA_LIST.length}`,
               pct: videosPct,
             },
             {
