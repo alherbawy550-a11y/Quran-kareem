@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  BookHeart,
   BookOpen,
   CalendarDays,
   ChevronLeft,
@@ -48,6 +49,7 @@ const SIDE_NAV_ITEMS: NavItem[] = [
   { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: Home, accentClass: 'text-[#0B6B4F] dark:text-[#5FD4B0]' },
   { id: 'mushaf', label: 'المصحف الشريف', shortLabel: 'المصحف', icon: BookOpen, accentClass: 'text-[#0B6B4F] dark:text-[#4ED2A9]' },
   { id: 'recitations', label: 'التلاوات الصوتية', shortLabel: 'التلاوات', icon: Headphones, accentClass: 'text-[#0F5C75] dark:text-[#6ECBE0]' },
+  { id: 'seerah', label: 'السيرة وقصص الأنبياء والصالحين', shortLabel: 'السيرة والقصص', icon: BookHeart, accentClass: 'text-[#9B6B16] dark:text-[#F2C85B]' },
   { id: 'seasons', label: 'فضائل رجب وشعبان ورمضان', shortLabel: 'المواسم', icon: CalendarDays, accentClass: 'text-[#C28A1A] dark:text-[#F2C85B]' },
   { id: 'khutbah', label: 'مُعدّ الخطب الذكي (AI)', shortLabel: 'الخطب AI', icon: ScrollText, accentClass: 'text-[#B85A18] dark:text-[#F2A668]' },
   { id: 'lessons', label: 'الدروس والشروحات', shortLabel: 'الدروس', icon: GraduationCap, accentClass: 'text-[#1D5F8A] dark:text-[#78C2F0]' },

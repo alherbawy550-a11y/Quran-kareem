@@ -14,16 +14,19 @@ import { CURATED_BOOKS, CURATED_VIDEOS } from '../data/mediaCatalog';
 import { FULL_RECITATION_CATALOG } from '../data/surahRecitations';
 import { SafeImage } from './SafeImage';
 
+import type { SeerahSubTab } from './SeerahProphetsView';
+
 const ALL_LESSONS_LIST = [...LESSONS, ...EXTRA_LESSONS];
 const TOTAL_MEDIA_COUNT = CURATED_VIDEOS.length + FULL_RECITATION_CATALOG.length;
 
 interface HomeViewProps {
   onNavigate: (tab: ActiveTab) => void;
   onOpenSurah: (surahNumber: number, ayahNumber?: number) => void;
+  onOpenSeerah?: (section: SeerahSubTab) => void;
   onShare?: (target: MishkatShareTarget) => void;
 }
 
-export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onShare }) => {
+export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onOpenSeerah, onShare }) => {
   const { user, profile, bookmarks, completedLessons, todayHabits } = useAuth();
   const { playSurah } = useAudio();
   const [verseIdx, setVerseIdx] = useState<number>(() => new Date().getDate() % DAILY_VERSES.length);
@@ -344,6 +347,120 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
             >
               <Sparkles className="w-3.5 h-3.5 text-[#E4C98B]" />
               جهّز خطبة الجمعة
+            </button>
+          </div>
+        </div>
+
+        {/* New Encyclopedia Showcase: Complete Seerah, 25 Prophets & Righteous Stories */}
+        <div className="mt-8 rounded-3xl border border-[#DFD4BC] dark:border-white/10 bg-[#FCFBF8] dark:bg-[#0C1815] overflow-hidden shadow-[0_18px_48px_-32px_rgba(12,56,43,0.35)]">
+          <div className="p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-4 border-b border-[#EAE2D1] dark:border-white/10">
+            <div className="max-w-2xl">
+              <p className="text-xs font-semibold text-[#9B6B16] dark:text-[#E8C97A] mb-1.5">
+                إضافة كبرى جديدة · موسوعة موثّقة
+              </p>
+              <h2 className="font-amiri text-3xl sm:text-4xl font-bold text-[#0E3329] dark:text-[#FAF6EC] leading-tight text-balance">
+                السيرة النبوية الكاملة وقصص الأنبياء والصالحين
+              </h2>
+              <p className="mt-2 text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+                سيرة النبي ﷺ كاملةً من عام الفيل إلى الرفيق الأعلى مع الغزوات والشمائل وأهل البيت، وقصص جميع الأنبياء الـ25 في القرآن الكريم، و19 قصة من قصص الصالحين والصحابة — مع قراءة صوتية وطباعة وربط مباشر بآيات المصحف واختبار تفاعلي.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => (onOpenSeerah ? onOpenSeerah('battles') : onNavigate('seerah'))}
+                className="px-3.5 py-2 rounded-xl border border-[#D8CBB0] dark:border-white/15 bg-white dark:bg-white/[0.04] text-xs font-semibold text-stone-800 dark:text-stone-100 hover:border-[#0F4C3C] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                الغزوات الكبرى (9)
+              </button>
+              <button
+                type="button"
+                onClick={() => (onOpenSeerah ? onOpenSeerah('quiz') : onNavigate('seerah'))}
+                className="px-4 py-2 rounded-xl bg-[#0F4C3C] hover:bg-[#0B3A2E] text-white text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#F2D384]" />
+                اختبر معلوماتك
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 divide-y md:divide-y-0 md:divide-x md:divide-x-reverse divide-[#EAE2D1] dark:divide-white/10">
+            <button
+              type="button"
+              onClick={() => (onOpenSeerah ? onOpenSeerah('seerah') : onNavigate('seerah'))}
+              className="group relative text-right overflow-hidden flex flex-col cursor-pointer"
+            >
+              <div className="relative h-44 w-full overflow-hidden">
+                <img
+                  src="/assets/seerah-madinah-golden.jpg"
+                  alt="السيرة النبوية الشريفة"
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#08221B]/80 via-transparent to-transparent" />
+                <span className="absolute bottom-3 right-4 text-xs font-semibold text-[#F2D384] tabular-nums">
+                  14 فصلاً · عام الفيل ← 11 هـ
+                </span>
+              </div>
+              <div className="p-5">
+                <h3 className="font-amiri text-2xl font-bold text-[#0E3329] dark:text-[#FAF6EC] group-hover:text-[#0F6B52] dark:group-hover:text-[#F2D384] transition-colors">
+                  السيرة النبوية المتكاملة
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+                  من المولد والوحي والهجرة إلى فتح مكة وحجة الوداع والشمائل وأمهات المؤمنين.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (onOpenSeerah ? onOpenSeerah('prophets') : onNavigate('seerah'))}
+              className="group relative text-right overflow-hidden flex flex-col cursor-pointer"
+            >
+              <div className="relative h-44 w-full overflow-hidden">
+                <img
+                  src="/assets/prophets-desert-dawn.jpg"
+                  alt="قصص الأنبياء في القرآن الكريم"
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#1C140C]/80 via-transparent to-transparent" />
+                <span className="absolute bottom-3 right-4 text-xs font-semibold text-[#F2D384] tabular-nums">
+                  25 نبياً ورسولاً بالترتيب الزمني
+                </span>
+              </div>
+              <div className="p-5">
+                <h3 className="font-amiri text-2xl font-bold text-[#0E3329] dark:text-[#FAF6EC] group-hover:text-[#0F6B52] dark:group-hover:text-[#F2D384] transition-colors">
+                  قصص الأنبياء كاملةً
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+                  من آدم إلى خاتم المرسلين محمد ﷺ مع المعجزات والعبر وفتح الآيات في المصحف مباشرة.
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => (onOpenSeerah ? onOpenSeerah('righteous') : onNavigate('seerah'))}
+              className="group relative text-right overflow-hidden flex flex-col cursor-pointer"
+            >
+              <div className="relative h-44 w-full overflow-hidden">
+                <img
+                  src="/assets/righteous-manuscripts-hall.jpg"
+                  alt="قصص الصالحين والصحابة"
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-[#101C18]/80 via-transparent to-transparent" />
+                <span className="absolute bottom-3 right-4 text-xs font-semibold text-[#F2D384] tabular-nums">
+                  19 قصة · قرآن وسنة وصحابة
+                </span>
+              </div>
+              <div className="p-5">
+                <h3 className="font-amiri text-2xl font-bold text-[#0E3329] dark:text-[#FAF6EC] group-hover:text-[#0F6B52] dark:group-hover:text-[#F2D384] transition-colors">
+                  قصص الصالحين والصحابة
+                </h3>
+                <p className="mt-1.5 text-xs sm:text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+                  لقمان، ذو القرنين، أصحاب الكهف، الخضر، مريم، آسية، والخلفاء الراشدون والصحابة.
+                </p>
+              </div>
             </button>
           </div>
         </div>

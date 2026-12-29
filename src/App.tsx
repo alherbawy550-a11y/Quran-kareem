@@ -8,6 +8,7 @@ import { Header } from './components/Header';
 import { HomeView } from './components/HomeView';
 import { MushafView } from './components/MushafView';
 import { RecitationsView } from './components/RecitationsView';
+import { SeerahProphetsView, SeerahSubTab } from './components/SeerahProphetsView';
 import { SacredMonthsView } from './components/SacredMonthsView';
 import { KhutbahStudioView } from './components/KhutbahStudioView';
 import { LessonsView } from './components/LessonsView';
@@ -76,6 +77,7 @@ function AppShell() {
   );
   const [mushafRiwayahId, setMushafRiwayahId] = useState<RiwayahId | undefined>(undefined);
   const [recitationsRiwayahId, setRecitationsRiwayahId] = useState<RiwayahId | 'all'>('all');
+  const [seerahSubTab, setSeerahSubTab] = useState<SeerahSubTab | undefined>(undefined);
   const [deepLinkVideoId] = useState<string | undefined>(initialLink.videoId);
   const [deepLinkBookId] = useState<string | undefined>(initialLink.bookId);
   const [deepLinkFileId] = useState<string | undefined>(initialLink.fileId);
@@ -474,6 +476,13 @@ function AppShell() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const handleOpenSeerah = (section: SeerahSubTab = 'seerah') => {
+    setSeerahSubTab(section);
+    setActiveTab('seerah');
+    updateBrowserDeepLink('seerah');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const handleOpenAdmin = (tab: AdminTab = 'overview') => {
     setAdminTab(tab);
     setActiveTab('admin');
@@ -548,6 +557,7 @@ function AppShell() {
           <HomeView
             onNavigate={handleNavigate}
             onOpenSurah={handleOpenSurah}
+            onOpenSeerah={handleOpenSeerah}
             onShare={setShareTarget}
           />
         )}
@@ -563,6 +573,13 @@ function AppShell() {
           <RecitationsView
             onOpenSurah={handleOpenSurah}
             initialRiwayahId={recitationsRiwayahId}
+          />
+        )}
+        {activeTab === 'seerah' && (
+          <SeerahProphetsView
+            initialSubTab={seerahSubTab}
+            onOpenSurah={handleOpenSurah}
+            onShare={setShareTarget}
           />
         )}
         {activeTab === 'seasons' && (

@@ -14,6 +14,7 @@ const VALID_TABS: Set<ActiveTab> = new Set([
   'home',
   'mushaf',
   'recitations',
+  'seerah',
   'seasons',
   'khutbah',
   'lessons',

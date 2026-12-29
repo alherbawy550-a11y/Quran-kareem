@@ -408,6 +408,7 @@ export type ActiveTab =
   | 'home'
   | 'mushaf'
   | 'recitations'
+  | 'seerah'
   | 'seasons'
   | 'khutbah'
   | 'lessons'
