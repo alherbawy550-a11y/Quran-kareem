@@ -5,11 +5,11 @@ import {
   CheckCircle2,
   Circle,
   Download,
-  ExternalLink,
   Headphones,
   Heart,
   ListMusic,
   Loader2,
+  Lock,
   Maximize2,
   Minimize2,
   Moon,
@@ -64,6 +64,98 @@ interface MishkatMediaPlayerProps {
   onShare?: (target: MishkatShareTarget) => void;
 }
 
+interface YTPlayerInstance {
+  playVideo: () => void;
+  pauseVideo: () => void;
+  seekTo: (seconds: number, allowSeekAhead: boolean) => void;
+  getCurrentTime: () => number;
+  getDuration: () => number;
+  setVolume: (vol: number) => void;
+  mute: () => void;
+  unMute: () => void;
+  isMuted: () => boolean;
+  setPlaybackRate: (rate: number) => void;
+  getPlayerState: () => number;
+  unloadModule?: (mod: string) => void;
+  destroy: () => void;
+}
+
+interface YTNamespace {
+  Player: new (
+    el: HTMLElement,
+    opts: {
+      host?: string;
+      videoId: string;
+      playerVars?: Record<string, string | number>;
+      events?: {
+        onReady?: (e: { target: YTPlayerInstance }) => void;
+        onStateChange?: (e: { target: YTPlayerInstance; data: number }) => void;
+        onError?: () => void;
+      };
+    }
+  ) => YTPlayerInstance;
+  PlayerState?: {
+    ENDED: number;
+    PLAYING: number;
+    PAUSED: number;
+    BUFFERING: number;
+  };
+}
+
+type YTWindow = Window & {
+  YT?: YTNamespace;
+  onYouTubeIframeAPIReady?: () => void;
+};
+
+let ytApiPromise: Promise<YTNamespace> | null = null;
+
+function loadYouTubeApi(): Promise<YTNamespace> {
+  if (typeof window === 'undefined') {
+    return Promise.reject(new Error('no window'));
+  }
+  const win = window as YTWindow;
+  if (win.YT && win.YT.Player) {
+    return Promise.resolve(win.YT);
+  }
+  if (ytApiPromise) return ytApiPromise;
+
+  ytApiPromise = new Promise<YTNamespace>((resolve, reject) => {
+    const prevCallback = win.onYouTubeIframeAPIReady;
+    const timeout = window.setTimeout(() => {
+      ytApiPromise = null;
+      reject(new Error('YT API timeout'));
+    }, 9000);
+
+    win.onYouTubeIframeAPIReady = () => {
+      window.clearTimeout(timeout);
+      if (prevCallback) {
+        try {
+          prevCallback();
+        } catch {
+          // ignore
+        }
+      }
+      if (win.YT && win.YT.Player) resolve(win.YT);
+      else reject(new Error('YT missing'));
+    };
+
+    const existing = document.querySelector('script[src="https://www.youtube.com/iframe_api"]');
+    if (!existing) {
+      const script = document.createElement('script');
+      script.src = 'https://www.youtube.com/iframe_api';
+      script.async = true;
+      script.onerror = () => {
+        window.clearTimeout(timeout);
+        ytApiPromise = null;
+        reject(new Error('YT script error'));
+      };
+      document.head.appendChild(script);
+    }
+  });
+
+  return ytApiPromise;
+}
+
 const POS_STORAGE_KEY = 'mishkat_video_pos_v1';
 const NOTES_STORAGE_KEY = 'mishkat_video_notes_v1';
 const SPEED_OPTIONS = [0.75, 1, 1.25, 1.5, 1.75, 2];
@@ -95,10 +187,10 @@ const EQ_BARS = [
   { delay: '50ms', height: 'h-14' },
   { delay: '340ms', height: 'h-16' },
   { delay: '140ms', height: 'h-10' },
-  { delay: '280ms', height: 'h-13' },
+  { delay: '280ms', height: 'h-12' },
   { delay: '390ms', height: 'h-8' },
   { delay: '110ms', height: 'h-11' },
-  { delay: '250ms', height: 'h-13' },
+  { delay: '250ms', height: 'h-12' },
   { delay: '370ms', height: 'h-6' },
 ];
 
@@ -142,14 +234,12 @@ function writeNotes(itemId: string, list: MediaNoteItem[]) {
   }
 }
 
-/** Detect matching surah number from either explicit metadata or Arabic title */
 function detectSurahNumber(item: VideoLessonItem): number | null {
   if (item.surahNumber && item.surahNumber >= 1 && item.surahNumber <= 114) {
     return item.surahNumber;
   }
   const normalizedTitle = normalizeArabicSearch(item.title);
   if (!normalizedTitle.includes('سوره')) return null;
-  // Match longer names first to avoid partial collisions (e.g., آل عمران)
   const ordered = [...ALL_114_SURAHS_META].sort((a, b) => b.name.length - a.name.length);
   for (const s of ordered) {
     if (normalizedTitle.includes(`سوره ${normalizeArabicSearch(s.name)}`)) {
@@ -158,6 +248,22 @@ function detectSurahNumber(item: VideoLessonItem): number | null {
   }
   return null;
 }
+
+/** Octagonal lantern mark used inside the protective Mishkat watermark */
+const MishkatSealMark: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+    <path
+      d="M12 2.2 18.8 5.2 21.8 12 18.8 18.8 12 21.8 5.2 18.8 2.2 12 5.2 5.2Z"
+      stroke="currentColor"
+      strokeWidth="1.5"
+    />
+    <path
+      d="M12 6.8c2.2 2.5 3.1 4.4 3.1 6.1a3.1 3.1 0 1 1-6.2 0c0-1.7.9-3.6 3.1-6.1Z"
+      fill="currentColor"
+      opacity="0.88"
+    />
+  </svg>
+);
 
 export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
   item,
@@ -174,8 +280,11 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
   completedLessons,
   onShare,
 }) => {
+  const stageWrapperRef = useRef<HTMLDivElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+  const ytMountRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
+
   const isAudio = item.sourceType === 'audio';
   const safeYoutubeId = isAudio ? '' : sanitizeYoutubeId(item.youtubeId);
   const safeAudioUrl = isAudio ? sanitizeHttpsUrl(item.audioUrl || '') : '';
@@ -183,6 +292,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
 
   // Shared UI state
   const [theater, setTheater] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [showQueue, setShowQueue] = useState(true);
   const [queueSearch, setQueueSearch] = useState('');
   const [sleepChoice, setSleepChoice] = useState<number | 'end' | 0>(0);
@@ -191,10 +301,10 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
   const [noteInput, setNoteInput] = useState('');
   const [resumeSec, setResumeSec] = useState<number | null>(null);
 
-  // Audio playback state
+  // Unified transport state (drives both MP3Quran & protected YouTube IFrame API)
   const [isPlaying, setIsPlaying] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
-  const [audioError, setAudioError] = useState<string | null>(null);
+  const [mediaError, setMediaError] = useState<string | null>(null);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [bufferedPct, setBufferedPct] = useState(0);
@@ -205,7 +315,19 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
   const [autoNext, setAutoNext] = useState(true);
   const [loopA, setLoopA] = useState<number | null>(null);
   const [loopB, setLoopB] = useState<number | null>(null);
-  const [ytStartAt, setYtStartAt] = useState<number>(0);
+
+  // Video protection states
+  const [ytReady, setYtReady] = useState(false);
+  const [ytApiFailed, setYtApiFailed] = useState(false);
+  const [ytStarted, setYtStarted] = useState(false);
+  const [ytFallbackStart, setYtFallbackStart] = useState(0);
+
+  const autoNextRef = useRef(autoNext);
+  const repeatOneRef = useRef(repeatOne);
+  const sleepChoiceRef = useRef(sleepChoice);
+  autoNextRef.current = autoNext;
+  repeatOneRef.current = repeatOne;
+  sleepChoiceRef.current = sleepChoice;
 
   const backdropUrl = useMemo(() => {
     if (item.category === 'sleep') return FEATURED_IMAGE_PATHS.lanternNight;
@@ -218,6 +340,8 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
   );
   const prevItem = currentIdx > 0 ? queue[currentIdx - 1] : null;
   const nextItem = currentIdx >= 0 && currentIdx < queue.length - 1 ? queue[currentIdx + 1] : null;
+  const nextItemRef = useRef(nextItem);
+  nextItemRef.current = nextItem;
 
   const visibleQueue = useMemo(() => {
     const q = normalizeArabicSearch(queueSearch);
@@ -232,30 +356,196 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
     return list.slice(0, 60);
   }, [queue, queueSearch, currentIdx]);
 
-  // Reset cleanly on item change
+  // Listen to browser fullscreen changes
   useEffect(() => {
-    setAudioError(null);
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Reset state cleanly on item switch
+  useEffect(() => {
+    setMediaError(null);
     setCurrentTime(0);
     setDuration(0);
     setBufferedPct(0);
     setLoopA(null);
     setLoopB(null);
-    setYtStartAt(0);
+    setYtReady(false);
+    setYtApiFailed(false);
+    setYtStarted(false);
+    setYtFallbackStart(0);
     recordVideoHistory(item.id);
     setNotes(readAllNotes()[item.id] || []);
     const saved = readAllPositions()[item.id] || 0;
     setResumeSec(saved >= 15 ? saved : null);
   }, [item.id]);
 
-  // Load MP3 stream when active item is audio
+  // Engine 1: Protected In-Platform Video (YouTube IFrame API with controls=0 + pointer-events-none)
+  useEffect(() => {
+    if (isAudio || !safeYoutubeId || !ytStarted) {
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {
+          // ignore
+        }
+        ytPlayerRef.current = null;
+      }
+      if (ytMountRef.current) ytMountRef.current.innerHTML = '';
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoading(true);
+    setMediaError(null);
+    setYtApiFailed(false);
+
+    loadYouTubeApi()
+      .then((YT) => {
+        if (cancelled || !ytMountRef.current) return;
+        ytMountRef.current.innerHTML = '';
+        const mountNode = document.createElement('div');
+        mountNode.className = 'w-full h-full';
+        ytMountRef.current.appendChild(mountNode);
+
+        const player = new YT.Player(mountNode, {
+          host: 'https://www.youtube-nocookie.com',
+          videoId: safeYoutubeId,
+          playerVars: {
+            autoplay: 1,
+            controls: 0,
+            disablekb: 1,
+            fs: 0,
+            iv_load_policy: 3,
+            modestbranding: 1,
+            playsinline: 1,
+            rel: 0,
+            cc_load_policy: 0,
+            hl: 'ar',
+            origin: window.location.origin,
+            start: ytFallbackStart > 0 ? Math.floor(ytFallbackStart) : 0,
+          },
+          events: {
+            onReady: (e) => {
+              if (cancelled) return;
+              ytPlayerRef.current = e.target;
+              setYtReady(true);
+              setIsLoading(false);
+              try {
+                e.target.unloadModule?.('captions');
+                e.target.unloadModule?.('cc');
+                e.target.setPlaybackRate(playbackRate);
+                e.target.setVolume(Math.round(volume * 100));
+                if (muted) e.target.mute();
+                else e.target.unMute();
+                const d = e.target.getDuration();
+                if (Number.isFinite(d) && d > 0) setDuration(d);
+                e.target.playVideo();
+              } catch {
+                // ignore
+              }
+            },
+            onStateChange: (e) => {
+              if (cancelled) return;
+              const st = e.data;
+              if (st === 1) {
+                setIsPlaying(true);
+                setIsLoading(false);
+                try {
+                  e.target.unloadModule?.('captions');
+                  const d = e.target.getDuration();
+                  if (Number.isFinite(d) && d > 0) setDuration(d);
+                } catch {
+                  // ignore
+                }
+              } else if (st === 2) {
+                setIsPlaying(false);
+                setIsLoading(false);
+              } else if (st === 3) {
+                setIsLoading(true);
+              } else if (st === 0) {
+                if (repeatOneRef.current) {
+                  try {
+                    e.target.seekTo(0, true);
+                    e.target.playVideo();
+                  } catch {
+                    // ignore
+                  }
+                } else if (sleepChoiceRef.current === 'end') {
+                  setIsPlaying(false);
+                  setSleepChoice(0);
+                } else if (autoNextRef.current && nextItemRef.current) {
+                  onSelectItem(nextItemRef.current.id);
+                } else {
+                  setIsPlaying(false);
+                }
+              }
+            },
+            onError: () => {
+              if (cancelled) return;
+              setIsLoading(false);
+              setIsPlaying(false);
+              setMediaError('تعذّر تشغيل هذا الفيديو داخل المنصة حاليًا. يمكنك اختيار درس آخر من القائمة.');
+            },
+          },
+        });
+        ytPlayerRef.current = player;
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setIsLoading(false);
+        setYtApiFailed(true);
+      });
+
+    return () => {
+      cancelled = true;
+      if (ytPlayerRef.current) {
+        try {
+          ytPlayerRef.current.destroy();
+        } catch {
+          // ignore
+        }
+        ytPlayerRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAudio, safeYoutubeId, ytStarted, ytFallbackStart]);
+
+  // Poll YouTube player time & duration smoothly
+  useEffect(() => {
+    if (isAudio || !ytReady || !ytStarted) return;
+    const id = window.setInterval(() => {
+      const p = ytPlayerRef.current;
+      if (!p) return;
+      try {
+        const t = p.getCurrentTime();
+        const d = p.getDuration();
+        if (Number.isFinite(t)) {
+          setCurrentTime(t);
+          if (Math.floor(t) % 5 === 0 && t >= 5) {
+            saveVideoPosition(item.id, t, Number.isFinite(d) && d > 0 ? d : undefined);
+          }
+        }
+        if (Number.isFinite(d) && d > 0) setDuration(d);
+      } catch {
+        // ignore transient player read errors
+      }
+    }, 450);
+    return () => window.clearInterval(id);
+  }, [isAudio, ytReady, ytStarted, item.id]);
+
+  // Engine 2: MP3Quran Audio Stream
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
     if (!isAudio || !safeAudioUrl) {
       audio.pause();
       audio.src = '';
-      setIsPlaying(false);
-      setIsLoading(false);
+      if (isAudio) {
+        setIsPlaying(false);
+        setIsLoading(false);
+      }
       return;
     }
     setIsLoading(true);
@@ -276,20 +566,37 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAudio, safeAudioUrl]);
 
+  // Sync speed & volume to active engine
   useEffect(() => {
     if (audioRef.current) audioRef.current.playbackRate = playbackRate;
+    if (ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.setPlaybackRate(playbackRate);
+      } catch {
+        // ignore
+      }
+    }
   }, [playbackRate]);
 
   useEffect(() => {
     if (audioRef.current) audioRef.current.volume = muted ? 0 : volume;
+    if (ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.setVolume(Math.round(volume * 100));
+        if (muted || volume === 0) ytPlayerRef.current.mute();
+        else ytPlayerRef.current.unMute();
+      } catch {
+        // ignore
+      }
+    }
   }, [volume, muted]);
 
   useEffect(() => {
-    setVideoPlayingState(isAudio ? isPlaying : true);
+    setVideoPlayingState(isPlaying);
     return () => setVideoPlayingState(false);
-  }, [isAudio, isPlaying]);
+  }, [isPlaying]);
 
-  // Sleep timer countdown
+  // Sleep timer countdown (works for BOTH video & audio!)
   useEffect(() => {
     if (sleepChoice === 0 || sleepChoice === 'end') {
       setSleepSecsLeft(null);
@@ -301,6 +608,11 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
         if (prev === null) return null;
         if (prev <= 1) {
           audioRef.current?.pause();
+          try {
+            ytPlayerRef.current?.pauseVideo();
+          } catch {
+            // ignore
+          }
           setIsPlaying(false);
           setSleepChoice(0);
           return null;
@@ -311,46 +623,100 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
     return () => window.clearInterval(id);
   }, [sleepChoice]);
 
-  const toggleAudioPlay = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio || !safeAudioUrl) return;
-    if (audio.paused) {
-      setAudioError(null);
-      audio.play().catch(() => setAudioError('تعذّر بدء التشغيل. اضغط تشغيل مرة أخرى.'));
-    } else {
-      audio.pause();
+  const togglePlay = useCallback(() => {
+    if (isAudio) {
+      const audio = audioRef.current;
+      if (!audio || !safeAudioUrl) return;
+      if (audio.paused) {
+        setMediaError(null);
+        audio.play().catch(() => setMediaError('تعذّر بدء التشغيل. اضغط تشغيل مرة أخرى.'));
+      } else {
+        audio.pause();
+      }
+      return;
     }
-  }, [safeAudioUrl]);
 
-  const seekAudio = useCallback((sec: number) => {
-    const audio = audioRef.current;
-    if (!audio || !Number.isFinite(sec)) return;
-    const clamped = Math.max(0, Math.min(sec, audio.duration || sec));
-    audio.currentTime = clamped;
-    setCurrentTime(clamped);
+    if (!ytStarted) {
+      setYtStarted(true);
+      return;
+    }
+    const p = ytPlayerRef.current;
+    if (!p) return;
+    try {
+      const st = p.getPlayerState();
+      if (st === 1) p.pauseVideo();
+      else p.playVideo();
+    } catch {
+      // ignore
+    }
+  }, [isAudio, safeAudioUrl, ytStarted]);
+
+  const seekTo = useCallback(
+    (sec: number) => {
+      const safe = Math.max(0, Number.isFinite(sec) ? sec : 0);
+      if (isAudio) {
+        const audio = audioRef.current;
+        if (!audio) return;
+        const clamped = Math.min(safe, audio.duration || safe);
+        audio.currentTime = clamped;
+        setCurrentTime(clamped);
+        return;
+      }
+      if (!ytStarted) {
+        setYtFallbackStart(safe);
+        setYtStarted(true);
+        return;
+      }
+      const p = ytPlayerRef.current;
+      if (!p) return;
+      try {
+        const clamped = duration > 0 ? Math.min(safe, duration) : safe;
+        p.seekTo(clamped, true);
+        setCurrentTime(clamped);
+      } catch {
+        // ignore
+      }
+    },
+    [isAudio, ytStarted, duration]
+  );
+
+  const toggleFullscreen = useCallback(async () => {
+    const el = stageWrapperRef.current;
+    if (!el) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else if (el.requestFullscreen) {
+        await el.requestFullscreen();
+      } else {
+        setTheater((t) => !t);
+      }
+    } catch {
+      setTheater((t) => !t);
+    }
   }, []);
 
-  // Keyboard shortcuts for fast control
+  // Keyboard shortcuts
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null;
       if (el && ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return;
       if (e.key.toLowerCase() === 'f') {
         setTheater((t) => !t);
-      } else if (isAudio && e.key === ' ') {
+      } else if (e.key === ' ' && (isAudio || ytStarted)) {
         e.preventDefault();
-        toggleAudioPlay();
-      } else if (isAudio && e.key === 'ArrowRight') {
-        seekAudio(currentTime - 10);
-      } else if (isAudio && e.key === 'ArrowLeft') {
-        seekAudio(currentTime + 10);
-      } else if (isAudio && e.key.toLowerCase() === 'm') {
+        togglePlay();
+      } else if (e.key === 'ArrowRight' && (isAudio || ytReady)) {
+        seekTo(currentTime - 10);
+      } else if (e.key === 'ArrowLeft' && (isAudio || ytReady)) {
+        seekTo(currentTime + 10);
+      } else if (e.key.toLowerCase() === 'm') {
         setMuted((m) => !m);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isAudio, toggleAudioPlay, seekAudio, currentTime]);
+  }, [isAudio, ytStarted, ytReady, togglePlay, seekTo, currentTime]);
 
   const handleAudioTimeUpdate = () => {
     const audio = audioRef.current;
@@ -391,7 +757,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
     if (!txt) return;
     const nextNote: MediaNoteItem = {
       id: `note-${Date.now()}`,
-      timeSec: isAudio ? Math.floor(currentTime) : ytStartAt,
+      timeSec: Math.floor(currentTime),
       text: txt,
       createdAt: Date.now(),
     };
@@ -407,26 +773,19 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
     writeNotes(item.id, updated);
   };
 
-  const handleJumpNote = (sec: number) => {
-    if (isAudio) {
-      seekAudio(sec);
-    } else {
-      setYtStartAt(sec);
-    }
-  };
-
   const progressPct = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
-  const ytEmbedUrl = safeYoutubeId
-    ? `https://www.youtube-nocookie.com/embed/${safeYoutubeId}?rel=0&modestbranding=1&hl=ar&playsinline=1${
-        ytStartAt > 0 ? `&start=${Math.floor(ytStartAt)}&autoplay=1` : ''
-      }`
-    : '';
-  const ytWatchUrl = safeYoutubeId ? `https://www.youtube.com/watch?v=${safeYoutubeId}` : '';
+  const fallbackEmbedUrl =
+    safeYoutubeId && ytApiFailed
+      ? `https://www.youtube-nocookie.com/embed/${safeYoutubeId}?rel=0&modestbranding=1&iv_load_policy=3&playsinline=1&hl=ar&autoplay=1${
+          ytFallbackStart > 0 ? `&start=${Math.floor(ytFallbackStart)}` : ''
+        }`
+      : '';
 
   return (
     <section
-      aria-label="مشغل مشكاة الموحد"
-      className={`rounded-2xl border border-[#C9A45C]/45 bg-[#0A130F] text-[#F2EFE9] shadow-[0_24px_60px_-20px_rgba(7,20,15,0.65)] overflow-hidden transition-all ${
+      aria-label="مشغل مشكاة المحمي الموحد"
+      onContextMenu={(e) => e.preventDefault()}
+      className={`select-none rounded-2xl border border-[#CFA95E]/45 bg-[#08100C] text-[#F3EFE7] shadow-[0_28px_70px_-24px_rgba(4,12,9,0.78)] overflow-hidden transition-all ${
         theater ? 'fixed inset-2 sm:inset-4 z-50 flex flex-col' : ''
       }`}
     >
@@ -451,19 +810,22 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
           if (isAudio) {
             setIsLoading(false);
             setIsPlaying(false);
-            setAudioError('تعذّر تشغيل هذه التلاوة حاليًا. جرّب قارئًا آخر أو أعد المحاولة.');
+            setMediaError('تعذّر تشغيل هذه التلاوة حاليًا. جرّب قارئًا آخر أو أعد المحاولة.');
           }
         }}
       />
 
-      {/* Unified Archival Top Chrome */}
-      <div className="px-4 sm:px-5 py-3 bg-[#0D1A14] border-b border-white/10 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#C9A45C]/20 border border-[#C9A45C]/45 text-[#F4DC94] text-[11px] font-semibold shrink-0">
-            {isAudio ? <Headphones className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
-            {isAudio ? 'تلاوة MP3 مباشرة' : 'فيديو مرئي'}
+      {/* Archival Illuminated Header Strip — zero outgoing external links */}
+      <div className="px-4 sm:px-5 py-3 bg-[#0B1611] border-b border-[#CFA95E]/20 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#E8CF92] shrink-0">
+            <Lock className="w-3.5 h-3.5 text-[#CFA95E]" />
+            <span>{isAudio ? 'تلاوة محمية داخل مشكاة' : 'عرض محمي داخل مشكاة'}</span>
           </span>
-          <span className="text-[11px] text-white/75 truncate hidden sm:inline">
+          <span aria-hidden="true" className="text-white/25 hidden sm:inline">
+            ·
+          </span>
+          <span className="text-[11px] text-white/70 truncate hidden sm:inline">
             {categoryLabel} · {item.instructor}
           </span>
         </div>
@@ -473,7 +835,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
             <button
               type="button"
               onClick={() => onOpenSurah(detectedSurah)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#144535] hover:bg-[#1B5A45] border border-[#C9A45C]/45 text-[#F4DC94] text-[11px] font-semibold transition-colors"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0F382B] hover:bg-[#17513F] border border-[#CFA95E]/45 text-[#F4DC94] text-[11px] font-semibold transition-colors whitespace-nowrap"
             >
               <BookOpen className="w-3.5 h-3.5" />
               اقرأ في المصحف
@@ -485,21 +847,10 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
               download={`${item.id}.mp3`}
               target="_blank"
               rel="noopener noreferrer"
-              title="تحميل التلاوة MP3"
+              title="تحميل التلاوة الصوتية"
               className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
             >
               <Download className="w-4 h-4" />
-            </a>
-          )}
-          {!isAudio && ytWatchUrl && (
-            <a
-              href={ytWatchUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="فتح الفيديو على يوتيوب"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 text-white transition-colors"
-            >
-              <ExternalLink className="w-4 h-4" />
             </a>
           )}
           {onPickRandom && (
@@ -538,44 +889,306 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
         }`}
       >
         <div className={`${showQueue && !theater ? 'lg:col-span-8' : ''} flex flex-col min-w-0`}>
-          {/* Engine 1: YouTube Clean Cinema Embed */}
+          {/* Engine 1: Protected In-Platform Video Stage */}
           {!isAudio ? (
-            <div className="relative w-full aspect-video bg-black">
-              {ytEmbedUrl ? (
-                <iframe
-                  ref={iframeRef}
-                  key={`${safeYoutubeId}-${ytStartAt}`}
-                  src={ytEmbedUrl}
-                  title={item.title}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
-                  referrerPolicy="strict-origin-when-cross-origin"
-                  className="w-full h-full border-0"
-                />
-              ) : (
-                <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-6 text-center text-white/75">
-                  <Video className="w-8 h-8 text-[#C9A45C]" />
-                  <p className="text-sm">تعذّر تحميل رابط هذا الفيديو.</p>
+            <div ref={stageWrapperRef} className="flex flex-col bg-black relative">
+              <div className="relative w-full aspect-video bg-black overflow-hidden">
+                {/* Pre-play illuminated cover (prevents any external frame before user clicks) */}
+                {!ytStarted && safeYoutubeId && (
+                  <button
+                    type="button"
+                    onClick={() => setYtStarted(true)}
+                    className="group absolute inset-0 z-20 w-full h-full flex flex-col items-center justify-center overflow-hidden text-center"
+                    aria-label={`تشغيل ${item.title} داخل مشكاة`}
+                  >
+                    <img
+                      src={`https://img.youtube.com/vi/${safeYoutubeId}/hqdefault.jpg`}
+                      alt={item.title}
+                      referrerPolicy="no-referrer"
+                      className="absolute inset-0 w-full h-full object-cover opacity-55 transition-transform duration-700 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#060C09]/92 via-[#07110D]/55 to-[#060C09]/65" />
+                    <div className="relative z-10 flex flex-col items-center gap-4 px-5 max-w-xl">
+                      <span className="w-16 h-16 sm:w-20 sm:h-20 rounded-full bg-gradient-to-br from-[#F4DC94] via-[#CFA95E] to-[#9E772E] text-[#09120E] shadow-[0_12px_40px_rgba(207,169,94,0.45)] flex items-center justify-center transition-transform duration-300 group-hover:scale-105">
+                        <Play className="w-7 h-7 sm:w-8 sm:h-8 fill-current mr-[-3px]" />
+                      </span>
+                      <div className="space-y-1">
+                        <p className="font-serif-ar text-xl sm:text-2xl font-bold text-[#FAF6EC] leading-snug line-clamp-2">
+                          {item.title}
+                        </p>
+                        <p className="text-xs text-[#E4C98B]">
+                          {item.instructor} · تشغيل محمي داخل منصة مشكاة
+                        </p>
+                      </div>
+                    </div>
+                  </button>
+                )}
+
+                {/* Locked IFrame API container (pointer-events-none prevents ANY exit click!) */}
+                {ytStarted && !ytApiFailed && (
+                  <div
+                    ref={ytMountRef}
+                    className="w-full h-full pointer-events-none"
+                    aria-hidden="true"
+                  />
+                )}
+
+                {/* Fallback shielded embed if IFrame API is blocked by browser extension */}
+                {ytStarted && ytApiFailed && fallbackEmbedUrl && (
+                  <>
+                    <iframe
+                      src={fallbackEmbedUrl}
+                      title={item.title}
+                      allow="autoplay; encrypted-media; picture-in-picture"
+                      referrerPolicy="strict-origin-when-cross-origin"
+                      className="w-full h-full border-0"
+                    />
+                    {/* Shields top title/share strip & bottom-right external wordmark */}
+                    <div
+                      className="absolute inset-x-0 top-0 h-14 z-20 bg-gradient-to-b from-[#07100C]/90 via-[#07100C]/55 to-transparent pointer-events-auto"
+                      aria-hidden="true"
+                    />
+                    <div
+                      className="absolute bottom-0 left-0 w-36 h-12 z-20 bg-transparent pointer-events-auto"
+                      aria-hidden="true"
+                    />
+                  </>
+                )}
+
+                {!safeYoutubeId && (
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-6 text-center text-white/75">
+                    <Video className="w-8 h-8 text-[#CFA95E]" />
+                    <p className="text-sm">تعذّر تحميل هذا الفيديو داخل المنصة.</p>
+                  </div>
+                )}
+
+                {/* Interactive transparent click shield over active IFrame API video */}
+                {ytStarted && !ytApiFailed && (
+                  <button
+                    type="button"
+                    onClick={togglePlay}
+                    aria-label={isPlaying ? 'إيقاف مؤقت' : 'استئناف التشغيل'}
+                    className="absolute inset-0 z-10 w-full h-full cursor-pointer bg-transparent focus:outline-none"
+                  >
+                    {isLoading && (
+                      <span className="inline-flex items-center justify-center w-14 h-14 rounded-full bg-black/60 backdrop-blur-sm border border-[#CFA95E]/40">
+                        <Loader2 className="w-6 h-6 text-[#F4DC94] animate-spin" />
+                      </span>
+                    )}
+                    {!isLoading && !isPlaying && ytReady && (
+                      <span className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-[#CFA95E]/92 text-[#0A130F] shadow-xl">
+                        <Play className="w-7 h-7 fill-current mr-[-2px]" />
+                      </span>
+                    )}
+                  </button>
+                )}
+
+                {/* Archival Corner Protective Watermark (fixed) */}
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none select-none absolute top-3 right-3 z-30 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#08120E]/68 backdrop-blur-sm border border-[#CFA95E]/35 text-[#F2DC9F] text-[10.5px] font-serif-ar"
+                >
+                  <MishkatSealMark className="w-3.5 h-3.5 text-[#CFA95E]" />
+                  <span>مشكاة · بث محمي</span>
+                </div>
+
+                {/* Drifting Subtle Protective Watermark (active during playback) */}
+                {ytStarted && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none select-none absolute inset-0 z-20 flex items-center justify-center overflow-hidden"
+                  >
+                    <div className="mishkat-watermark-drift inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/20 text-[#F5E4B2] text-xs font-serif-ar tracking-wide">
+                      <MishkatSealMark className="w-3.5 h-3.5 text-[#E4C98B]" />
+                      <span>منصة مشكاة</span>
+                    </div>
+                  </div>
+                )}
+
+                {mediaError && (
+                  <div className="absolute inset-x-4 bottom-4 z-30 rounded-lg bg-amber-950/90 border border-amber-400/40 px-3.5 py-2 text-xs text-amber-200 text-center">
+                    {mediaError}
+                  </div>
+                )}
+              </div>
+
+              {/* Custom Protected Mishkat Controls Bar (for Video) */}
+              {!ytApiFailed && safeYoutubeId && (
+                <div className="bg-[#0A1510] border-t border-[#CFA95E]/20 px-4 py-2.5 space-y-2">
+                  <div className="relative h-1.5 rounded-full bg-white/15 overflow-hidden">
+                    <div
+                      className="absolute inset-y-0 right-0 bg-gradient-to-l from-[#F6E2A2] to-[#CFA95E]"
+                      style={{ width: `${progressPct}%` }}
+                    />
+                    <input
+                      type="range"
+                      min={0}
+                      max={duration || 100}
+                      step={0.5}
+                      value={currentTime}
+                      onChange={(e) => seekTo(Number(e.target.value))}
+                      aria-label="شريط تقدم الفيديو"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={!prevItem}
+                        onClick={() => prevItem && onSelectItem(prevItem.id)}
+                        aria-label="السابق"
+                        className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center"
+                      >
+                        <SkipForward className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => seekTo(currentTime - 10)}
+                        aria-label="رجوع 10 ثوانٍ"
+                        className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
+                      >
+                        <RotateCw className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={togglePlay}
+                        aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل'}
+                        className="w-9 h-9 rounded-full bg-[#CFA95E] hover:bg-[#DFBC74] text-[#0A130F] flex items-center justify-center shadow-md"
+                      >
+                        {isLoading ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : isPlaying ? (
+                          <Pause className="w-4 h-4 fill-current" />
+                        ) : (
+                          <Play className="w-4 h-4 fill-current mr-[-1px]" />
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => seekTo(currentTime + 10)}
+                        aria-label="تقديم 10 ثوانٍ"
+                        className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 flex items-center justify-center"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!nextItem}
+                        onClick={() => nextItem && onSelectItem(nextItem.id)}
+                        aria-label="التالي"
+                        className="w-8 h-8 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 flex items-center justify-center"
+                      >
+                        <SkipBack className="w-3.5 h-3.5" />
+                      </button>
+                      <span className="text-[11px] text-white/75 tabular-nums mr-1">
+                        {formatSeconds(currentTime)} / {formatSeconds(duration)}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPlaybackRate(
+                            SPEED_OPTIONS[(SPEED_OPTIONS.indexOf(playbackRate) + 1) % SPEED_OPTIONS.length]
+                          )
+                        }
+                        className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/20 text-[11px] font-semibold tabular-nums"
+                      >
+                        {playbackRate}x
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRepeatOne((r) => !r)}
+                        title="تكرار الفيديو"
+                        className={`p-1.5 rounded-md ${
+                          repeatOne ? 'bg-[#CFA95E] text-[#0A130F]' : 'bg-white/10 hover:bg-white/20'
+                        }`}
+                      >
+                        <Repeat className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAutoNext((a) => !a)}
+                        className={`px-2 py-1 rounded-md text-[11px] font-medium ${
+                          autoNext
+                            ? 'bg-[#0F382B] border border-[#CFA95E]/45 text-[#F4DC94]'
+                            : 'bg-white/10 text-white/70'
+                        }`}
+                      >
+                        تلقائي
+                      </button>
+                      <div className="hidden sm:flex items-center gap-1 bg-white/10 rounded-md px-2 py-1">
+                        <button
+                          type="button"
+                          onClick={() => setMuted((m) => !m)}
+                          aria-label={muted ? 'إلغاء الكتم' : 'كتم الصوت'}
+                        >
+                          {muted || volume === 0 ? (
+                            <VolumeX className="w-3.5 h-3.5 text-amber-300" />
+                          ) : (
+                            <Volume2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={muted ? 0 : volume}
+                          onChange={(e) => {
+                            setMuted(false);
+                            setVolume(Number(e.target.value));
+                          }}
+                          aria-label="مستوى الصوت"
+                          className="w-14 h-1 accent-[#CFA95E] cursor-pointer"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void toggleFullscreen()}
+                        title={isFullscreen ? 'إنهاء ملء الشاشة' : 'ملء الشاشة المحمي'}
+                        className="p-1.5 rounded-md bg-white/10 hover:bg-white/20"
+                      >
+                        {isFullscreen ? (
+                          <Minimize2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <Maximize2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
           ) : (
-            /* Engine 2: Atmospheric MP3Quran Cinema Stage */
+            /* Engine 2: Atmospheric MP3Quran Cinema Stage with Protective Watermark */
             <div className="relative min-h-[300px] sm:min-h-[350px] flex flex-col justify-between p-5 sm:p-7 overflow-hidden">
               <img
                 src={backdropUrl}
                 alt=""
                 aria-hidden="true"
-                className="absolute inset-0 w-full h-full object-cover opacity-30 scale-105"
+                className="absolute inset-0 w-full h-full object-cover opacity-28 scale-105"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#08100C] via-[#0B1712]/75 to-[#0B1712]/55" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#060E0A] via-[#0A1611]/78 to-[#0A1611]/55" />
+
+              {/* Fixed archival watermark */}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute top-3.5 right-3.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#08120E]/68 border border-[#CFA95E]/35 text-[#F2DC9F] text-[10.5px] font-serif-ar"
+              >
+                <MishkatSealMark className="w-3.5 h-3.5 text-[#CFA95E]" />
+                <span>مشكاة · بث محمي</span>
+              </div>
 
               <div className="relative z-10 text-center my-auto py-4 space-y-3">
                 <div aria-hidden="true" className="flex items-end justify-center gap-1.5 h-16">
                   {EQ_BARS.map((bar, idx) => (
                     <span
                       key={idx}
-                      className={`w-1.5 rounded-full bg-gradient-to-t from-[#1E6D51] via-[#C9A45C] to-[#F6E2A2] transition-opacity ${
+                      className={`w-1.5 rounded-full bg-gradient-to-t from-[#1E6D51] via-[#CFA95E] to-[#F6E2A2] transition-opacity ${
                         bar.height
                       } ${isPlaying ? 'eq-bar opacity-95' : 'eq-bar-paused opacity-45'}`}
                       style={{ animationDelay: bar.delay }}
@@ -591,9 +1204,9 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                     ? ` · ${item.revelationLabel}${item.ayahCount ? ` (${item.ayahCount} آية)` : ''}`
                     : ''}
                 </p>
-                {audioError && (
+                {mediaError && (
                   <p className="text-xs text-amber-300 bg-amber-950/60 border border-amber-500/35 rounded-lg px-3 py-1.5 inline-block">
-                    {audioError}
+                    {mediaError}
                   </p>
                 )}
               </div>
@@ -607,7 +1220,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                       style={{ width: `${bufferedPct}%` }}
                     />
                     <div
-                      className="absolute inset-y-0 right-0 bg-gradient-to-l from-[#F6E2A2] to-[#C9A45C]"
+                      className="absolute inset-y-0 right-0 bg-gradient-to-l from-[#F6E2A2] to-[#CFA95E]"
                       style={{ width: `${progressPct}%` }}
                     />
                     <input
@@ -616,7 +1229,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                       max={duration || 100}
                       step={0.5}
                       value={currentTime}
-                      onChange={(e) => seekAudio(Number(e.target.value))}
+                      onChange={(e) => seekTo(Number(e.target.value))}
                       aria-label="التقديم والتأخير"
                       className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                     />
@@ -645,7 +1258,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => seekAudio(currentTime - 10)}
+                      onClick={() => seekTo(currentTime - 10)}
                       aria-label="رجوع 10 ثوانٍ"
                       className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
                     >
@@ -653,9 +1266,9 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={toggleAudioPlay}
+                      onClick={togglePlay}
                       aria-label={isPlaying ? 'إيقاف مؤقت' : 'تشغيل التلاوة'}
-                      className="w-12 h-12 rounded-full bg-[#C9A45C] hover:bg-[#DFB96E] text-[#101714] flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95"
+                      className="w-12 h-12 rounded-full bg-[#CFA95E] hover:bg-[#DFBC74] text-[#0A130F] flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95"
                     >
                       {isLoading ? (
                         <Loader2 className="w-5 h-5 animate-spin" />
@@ -667,7 +1280,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                     </button>
                     <button
                       type="button"
-                      onClick={() => seekAudio(currentTime + 10)}
+                      onClick={() => seekTo(currentTime + 10)}
                       aria-label="تقديم 10 ثوانٍ"
                       className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center"
                     >
@@ -709,7 +1322,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                       title="تكرار مقطع للحفظ (أ ← ب)"
                       className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold ${
                         loopA !== null
-                          ? 'bg-[#C9A45C] text-[#101714]'
+                          ? 'bg-[#CFA95E] text-[#0A130F]'
                           : 'bg-white/10 hover:bg-white/20 text-white'
                       }`}
                     >
@@ -720,7 +1333,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                       onClick={() => setRepeatOne((r) => !r)}
                       title="تكرار السورة"
                       className={`p-1.5 rounded-lg ${
-                        repeatOne ? 'bg-[#C9A45C] text-[#101714]' : 'bg-white/10 hover:bg-white/20'
+                        repeatOne ? 'bg-[#CFA95E] text-[#0A130F]' : 'bg-white/10 hover:bg-white/20'
                       }`}
                     >
                       <Repeat className="w-3.5 h-3.5" />
@@ -730,7 +1343,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                       onClick={() => setAutoNext((a) => !a)}
                       className={`px-2 py-1.5 rounded-lg text-[11px] font-medium ${
                         autoNext
-                          ? 'bg-[#144535] border border-[#C9A45C]/45 text-[#F4DC94]'
+                          ? 'bg-[#0F382B] border border-[#CFA95E]/45 text-[#F4DC94]'
                           : 'bg-white/10 text-white/70'
                       }`}
                     >
@@ -748,14 +1361,14 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                         <option
                           key={String(opt.value)}
                           value={String(opt.value)}
-                          className="bg-[#101714] text-white"
+                          className="bg-[#0A130F] text-white"
                         >
                           {opt.label}
                         </option>
                       ))}
                     </select>
                     {sleepSecsLeft !== null && (
-                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#C9A45C]/25 text-[#F4DC94] text-[11px] tabular-nums">
+                      <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#CFA95E]/25 text-[#F4DC94] text-[11px] tabular-nums">
                         <Moon className="w-3 h-3" />
                         {formatSeconds(sleepSecsLeft)}
                       </span>
@@ -783,7 +1396,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                           setVolume(Number(e.target.value));
                         }}
                         aria-label="مستوى الصوت"
-                        className="w-16 h-1 accent-[#C9A45C] cursor-pointer"
+                        className="w-16 h-1 accent-[#CFA95E] cursor-pointer"
                       />
                     </div>
                   </div>
@@ -793,49 +1406,46 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
           )}
 
           {/* Unified Info & Actions Strip */}
-          <div className="border-t border-white/10 bg-[#0D1713] px-4 sm:px-5 py-4 space-y-3">
+          <div className="border-t border-white/10 bg-[#0C1612] px-4 sm:px-5 py-4 space-y-3">
             {!isAudio && (
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-white/10">
-                <div className="space-y-0.5 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-white/10">
+                <div className="space-y-0.5 min-w-0 flex-1">
                   <h2 className="font-serif-ar text-xl sm:text-2xl font-bold text-white leading-snug">
                     {item.title}
                   </h2>
                   <p className="text-xs text-[#E4C98B]">{item.instructor}</p>
                 </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    disabled={!prevItem}
-                    onClick={() => prevItem && onSelectItem(prevItem.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 text-xs"
-                  >
-                    <SkipForward className="w-3.5 h-3.5" />
-                    السابق
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!nextItem}
-                    onClick={() => nextItem && onSelectItem(nextItem.id)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-35 text-xs"
-                  >
-                    التالي
-                    <SkipBack className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+                <select
+                  value={String(sleepChoice)}
+                  onChange={(e) =>
+                    setSleepChoice(e.target.value === 'end' ? 'end' : Number(e.target.value))
+                  }
+                  aria-label="مؤقت النوم"
+                  className="px-2.5 py-1.5 rounded-lg bg-white/10 text-[11px] text-white border border-white/10 shrink-0 self-start sm:self-center"
+                >
+                  {SLEEP_OPTIONS.map((opt) => (
+                    <option
+                      key={String(opt.value)}
+                      value={String(opt.value)}
+                      className="bg-[#0A130F] text-white"
+                    >
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
             {resumeSec !== null && (
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#144535]/80 border border-[#C9A45C]/45 text-xs">
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#0F382B]/85 border border-[#CFA95E]/45 text-xs">
                 <span>توقفت سابقًا عند {formatSeconds(resumeSec)}</span>
                 <button
                   type="button"
                   onClick={() => {
-                    if (isAudio) seekAudio(resumeSec);
-                    else setYtStartAt(resumeSec);
+                    seekTo(resumeSec);
                     setResumeSec(null);
                   }}
-                  className="px-2 py-0.5 rounded bg-[#C9A45C] text-[#101714] font-semibold"
+                  className="px-2 py-0.5 rounded bg-[#CFA95E] text-[#0A130F] font-semibold"
                 >
                   استئناف
                 </button>
@@ -858,7 +1468,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                   type="button"
                   onClick={onToggleDone}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                    isDone ? 'bg-[#2E7D63] text-white' : 'bg-white/10 hover:bg-white/15 text-white/90'
+                    isDone ? 'bg-[#2C785F] text-white' : 'bg-white/10 hover:bg-white/15 text-white/90'
                   }`}
                 >
                   {isDone ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Circle className="w-3.5 h-3.5" />}
@@ -869,7 +1479,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                   onClick={onToggleFavorite}
                   className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
                     isFavorite
-                      ? 'bg-[#C9A45C] text-[#101714]'
+                      ? 'bg-[#CFA95E] text-[#0A130F]'
                       : 'bg-white/10 hover:bg-white/15 text-white/90'
                   }`}
                 >
@@ -895,27 +1505,23 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-white/90 transition-colors"
                   >
                     <Share2 className="w-3.5 h-3.5" />
-                    مشاركة من مشكاة
+                    مشاركة رابط مشكاة
                   </button>
                 )}
               </div>
 
               <form onSubmit={handleAddNote} className="flex items-center gap-1.5 flex-1 min-w-[220px] max-w-sm">
-                <Bookmark className="w-3.5 h-3.5 text-[#C9A45C] shrink-0" />
+                <Bookmark className="w-3.5 h-3.5 text-[#CFA95E] shrink-0" />
                 <input
                   type="text"
                   value={noteInput}
                   onChange={(e) => setNoteInput(e.target.value)}
-                  placeholder={
-                    isAudio
-                      ? `ملاحظة عند ${formatSeconds(currentTime)}...`
-                      : 'أضف ملاحظة أو فائدة من الدرس...'
-                  }
-                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10 text-xs text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-[#C9A45C]"
+                  placeholder={`ملاحظة عند ${formatSeconds(currentTime)}...`}
+                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white/10 border border-white/10 text-xs text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-[#CFA95E]"
                 />
                 <button
                   type="submit"
-                  className="px-2.5 py-1.5 rounded-lg bg-[#C9A45C] text-[#101714] text-xs font-semibold shrink-0"
+                  className="px-2.5 py-1.5 rounded-lg bg-[#CFA95E] text-[#0A130F] text-xs font-semibold shrink-0"
                 >
                   حفظ
                 </button>
@@ -931,7 +1537,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                   >
                     <button
                       type="button"
-                      onClick={() => handleJumpNote(n.timeSec)}
+                      onClick={() => seekTo(n.timeSec)}
                       className="text-[#F4DC94] font-semibold tabular-nums hover:underline"
                     >
                       {formatSeconds(n.timeSec)}
@@ -954,10 +1560,11 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
 
         {/* Unified Queue Panel */}
         {showQueue && !theater && (
-          <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-r border-white/10 bg-[#0A130F] flex flex-col max-h-[560px]">
+          <aside className="lg:col-span-4 border-t lg:border-t-0 lg:border-r border-white/10 bg-[#08100C] flex flex-col max-h-[590px]">
             <div className="p-3 border-b border-white/10 space-y-2 shrink-0">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[#F4DC94]">
+                <span className="font-semibold text-[#F4DC94] inline-flex items-center gap-1.5">
+                  {isAudio ? <Headphones className="w-3.5 h-3.5" /> : <Video className="w-3.5 h-3.5" />}
                   {isAudio ? 'قائمة التلاوات' : 'قائمة الفيديوهات'} ({queue.length})
                 </span>
                 <span className="text-white/55 tabular-nums">
@@ -971,7 +1578,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                   value={queueSearch}
                   onChange={(e) => setQueueSearch(e.target.value)}
                   placeholder="ابحث داخل القائمة..."
-                  className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-white/10 text-xs text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-[#C9A45C]"
+                  className="w-full pr-8 pl-2.5 py-1.5 rounded-lg bg-white/10 text-xs text-white placeholder:text-white/45 focus:outline-none focus:ring-1 focus:ring-[#CFA95E]"
                 />
               </div>
             </div>
@@ -986,7 +1593,7 @@ export const MishkatMediaPlayer: React.FC<MishkatMediaPlayerProps> = ({
                     type="button"
                     onClick={() => onSelectItem(row.id)}
                     className={`w-full text-right px-3.5 py-2.5 flex items-start gap-2.5 transition-colors ${
-                      active ? 'bg-[#144535]/75 text-white' : 'hover:bg-white/5 text-white/80'
+                      active ? 'bg-[#0F382B]/80 text-white' : 'hover:bg-white/5 text-white/80'
                     }`}
                   >
                     <span

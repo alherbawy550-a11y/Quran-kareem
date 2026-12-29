@@ -160,13 +160,16 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
       <section className="max-w-7xl mx-auto px-5 sm:px-8 pt-8 sm:pt-12">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
           <div className="lg:col-span-6 flex flex-col justify-center">
-            <p className="text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C] mb-4">
-              القرآن الكريم · التلاوات · العلم النافع · زاد العافية
-            </p>
-            <h1 className="font-serif-ar text-[clamp(2.4rem,4.4vw,3.9rem)] font-bold leading-[1.22] text-[#1B1E1C] dark:text-[#F2EFE9] text-balance mb-5">
-              سكينة التلاوة ووضوح الفهم في مكان واحد
+            <div className="flex items-center gap-3 mb-4">
+              <span aria-hidden="true" className="h-px w-8 bg-[#CFA95E]" />
+              <p className="text-xs font-medium text-[#8E6B29] dark:text-[#CFA95E]">
+                القرآن الكريم · التلاوات · العلم النافع · زاد العافية
+              </p>
+            </div>
+            <h1 className="font-serif-ar text-[clamp(2.5rem,4.5vw,4rem)] font-bold leading-[1.24] text-[#171B18] dark:text-[#F3EFE7] text-balance mb-5">
+              سكينة التلاوة ووضوح الفهم في محرابٍ واحد
             </h1>
-            <p className="text-base sm:text-[17px] leading-[1.85] text-[#5C615B] dark:text-[#A9B1A9] max-w-xl mb-8">
+            <p className="text-base sm:text-[17px] leading-[1.9] text-[#585F59] dark:text-[#A4AEA5] max-w-xl mb-8">
               منصة عربية متكاملة لقراءة المصحف الشريف بالتصفح حسب السور والصفحات، الاستماع لتلاوات كبار القراء، دراسة التجويد والتفسير، تحميل الملفات المنظمة، متابعة المشروبات والأغذية القرآنية والنبوية، والذكر عبر السبحة الإلكترونية بحساب يحفظ تقدمك.
             </p>
             <div className="flex flex-wrap items-center gap-3">
@@ -228,19 +231,19 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
           </div>
 
           <div className="lg:col-span-6">
-            <div className="relative overflow-hidden rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] h-full min-h-[300px] sm:min-h-[420px]">
+            <div className="mishkat-corner-frame relative overflow-hidden rounded-2xl border border-[#CFA95E]/45 dark:border-[#CFA95E]/35 h-full min-h-[300px] sm:min-h-[430px] shadow-[0_24px_60px_-28px_rgba(15,56,43,0.45)]">
               <SafeImage
                 src={FEATURED_IMAGE_PATHS.heroMushaf}
                 alt="مصحف كريم على حامل خشبي في فناء حجري مضاء بنور الصباح"
                 fallbackTitle="مشكاة — نور القرآن"
                 className="w-full h-full object-cover"
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/15 to-transparent" />
-              <div className="absolute bottom-6 inset-x-6 text-white">
-                <p className="font-quran text-xl sm:text-2xl leading-[2.1] text-balance">
+              <div className="absolute inset-0 bg-gradient-to-t from-[#060E0A]/85 via-[#07110D]/20 to-transparent" />
+              <div className="absolute bottom-7 inset-x-7 text-[#FAF6EC]">
+                <p className="font-quran text-xl sm:text-2xl leading-[2.15] text-balance">
                   ﴿اللَّهُ نُورُ السَّمَاوَاتِ وَالْأَرْضِ ۚ مَثَلُ نُورِهِ كَمِشْكَاةٍ فِيهَا مِصْبَاحٌ﴾
                 </p>
-                <p className="text-xs text-white/80 mt-2">سورة النور · الآية 35</p>
+                <p className="text-xs text-[#E8CF92] mt-2">سورة النور · الآية 35</p>
               </div>
             </div>
           </div>
@@ -464,7 +467,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
 
       {/* Daily Verse Spotlight Card */}
       <section className="max-w-7xl mx-auto px-5 sm:px-8">
-        <div className="rounded-2xl border border-[#E5DFD3] dark:border-[#28362F] bg-[#144535] dark:bg-[#193329] text-white p-7 sm:p-11">
+        <div className="mishkat-corner-frame rounded-2xl border border-[#CFA95E]/40 bg-gradient-to-br from-[#0F382B] via-[#0C2E23] to-[#081F17] dark:from-[#152E24] dark:via-[#10231C] dark:to-[#0B1712] text-white p-7 sm:p-11 shadow-[0_24px_60px_-28px_rgba(6,22,16,0.55)]">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
             <div className="space-y-4 max-w-2xl">
               <p className="text-xs text-[#E4C98B]">

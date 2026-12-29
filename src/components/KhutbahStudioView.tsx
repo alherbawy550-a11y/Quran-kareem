@@ -1332,20 +1332,20 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                   </div>
                 )}
 
-                <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-5">
-                  <div className="space-y-2 max-w-3xl">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-[#8A6A2F] dark:text-[#C9A45C]">
+                <div className="flex flex-col gap-5">
+                  <div className="space-y-2.5 w-full min-w-0">
+                    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-[#8E6B29] dark:text-[#CFA95E]">
                       <span>{currentKhutbah.occasion}</span>
-                      <span>·</span>
+                      <span aria-hidden="true">·</span>
                       <span>{currentKhutbah.durationLabel}</span>
                       {currentKhutbah.status === 'finalized' ? (
-                        <span className="text-[#144535] dark:text-[#84C9AF] font-bold">· ✓ معتمدة</span>
+                        <span className="text-[#0F382B] dark:text-[#84C9AF] font-bold">· معتمدة وجاهزة</span>
                       ) : (
                         <span>· مسودة قيد التطوير</span>
                       )}
                       {currentKhutbah.estimatedWords && (
                         <>
-                          <span>·</span>
+                          <span aria-hidden="true">·</span>
                           <span className="inline-flex items-center gap-1 tabular-nums">
                             <Clock className="w-3.5 h-3.5" />
                             نحو {currentKhutbah.estimatedWords} كلمة (≈ {currentKhutbah.readingMinutes || 10} د إلقاء)
@@ -1353,11 +1353,11 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                         </>
                       )}
                     </div>
-                    <h2 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug">
+                    <h2 className="font-serif-ar text-3xl sm:text-[2.45rem] font-bold text-[#171B18] dark:text-[#F3EFE7] leading-[1.45] text-balance w-full">
                       {currentKhutbah.title}
                     </h2>
                     {currentKhutbah.subtitle && (
-                      <p className="text-sm text-[#5C615B] dark:text-[#A9B1A9] leading-relaxed">
+                      <p className="text-sm sm:text-[15px] text-[#585F59] dark:text-[#A4AEA5] leading-relaxed max-w-4xl">
                         {currentKhutbah.subtitle}
                       </p>
                     )}
@@ -1368,12 +1368,12 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="pt-4 border-t border-[#E2D9C8] dark:border-[#24342C] flex flex-wrap items-center gap-2">
                     {currentKhutbah.status !== 'finalized' && (
                       <button
                         type="button"
                         onClick={handleMarkDone}
-                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-bold transition-colors"
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#0F382B] hover:bg-[#0B2A20] dark:bg-[#2C785F] text-white text-xs font-bold transition-colors whitespace-nowrap"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                         تم — اعتماد الخطبة
@@ -1387,7 +1387,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                         setTimerRunning(true);
                         setMinbarMode(true);
                       }}
-                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#C9A45C] hover:bg-[#D5B26E] text-[#101714] text-xs font-bold transition-colors"
+                      className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-[#CFA95E] hover:bg-[#D8B671] text-[#0B120F] text-xs font-bold transition-colors whitespace-nowrap"
                     >
                       <Mic className="w-4 h-4" />
                       وضع الإلقاء على المنبر
@@ -1396,7 +1396,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                       <button
                         type="button"
                         onClick={handleUndoKhutbah}
-                        className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
+                        className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#16221C] text-xs font-medium text-[#171B18] dark:text-[#F3EFE7] whitespace-nowrap"
                         title="التراجع عن آخر تعديل"
                       >
                         <Undo2 className="w-3.5 h-3.5" />
@@ -1406,15 +1406,15 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleCopyFull()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#16221C] text-xs font-medium text-[#171B18] dark:text-[#F3EFE7] whitespace-nowrap"
                     >
-                      {copied ? <Check className="w-3.5 h-3.5 text-[#144535]" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? <Check className="w-3.5 h-3.5 text-[#0F382B]" /> : <Copy className="w-3.5 h-3.5" />}
                       {copied ? 'تم النسخ' : 'نسخ النص'}
                     </button>
                     <button
                       type="button"
                       onClick={() => downloadKhutbahHtml(currentKhutbah)}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9]"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#16221C] text-xs font-medium text-[#171B18] dark:text-[#F3EFE7] whitespace-nowrap"
                     >
                       <Download className="w-3.5 h-3.5" />
                       تحميل للطباعة
@@ -1422,7 +1422,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     <button
                       type="button"
                       onClick={() => void handleSaveKhutbah()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#144535]/35 dark:border-[#2E7D63] bg-white dark:bg-[#17211C] text-[#144535] dark:text-[#84C9AF] text-xs font-medium"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#0F382B]/35 dark:border-[#2C785F] bg-white dark:bg-[#16221C] text-[#0F382B] dark:text-[#84C9AF] text-xs font-medium whitespace-nowrap"
                     >
                       <Bookmark className="w-3.5 h-3.5" />
                       حفظ
@@ -1431,7 +1431,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                       type="button"
                       disabled={socialLoading}
                       onClick={() => void handleGenerateSocialPost()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#C9A45C]/65 bg-[#FBF6EA] dark:bg-[#1D1910] text-[#7A5C24] dark:text-[#E4C98B] text-xs font-semibold disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#CFA95E]/65 bg-[#FBF6EA] dark:bg-[#1D1910] text-[#7A5C24] dark:text-[#E4C98B] text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
                     >
                       {socialLoading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1444,7 +1444,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                       type="button"
                       disabled={auditLoading}
                       onClick={() => void handleAuditKhutbah()}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#144535]/40 dark:border-[#2E7D63] bg-[#EFF6F2] dark:bg-[#13251E] text-[#144535] dark:text-[#84C9AF] text-xs font-semibold disabled:opacity-60"
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-[#0F382B]/40 dark:border-[#2C785F] bg-[#EFF6F2] dark:bg-[#13251E] text-[#0F382B] dark:text-[#84C9AF] text-xs font-semibold disabled:opacity-60 whitespace-nowrap"
                     >
                       {auditLoading ? (
                         <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -1456,7 +1456,7 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     <button
                       type="button"
                       onClick={() => window.print()}
-                      className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-xs text-[#5C615B] dark:text-[#A9B1A9]"
+                      className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#16221C] text-xs text-[#585F59] dark:text-[#A4AEA5]"
                       title="طباعة"
                     >
                       <Printer className="w-3.5 h-3.5" />
@@ -1943,11 +1943,11 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
 
           {currentKhutbah && (
             <div className="rounded-2xl border border-[#C9A45C]/55 bg-[#FEFDF9] dark:bg-[#141E19] p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
-              <div className="space-y-1 min-w-0">
-                <p className="text-[11px] font-medium text-[#8A6A2F] dark:text-[#C9A45C]">
-                  {currentKhutbah.status === 'finalized' ? '✓ خطبة معتمدة وجاهزة' : 'الخطبة الحالية قيد التعديل'} · نحو {currentKhutbah.estimatedWords || 0} كلمة
+              <div className="space-y-1 min-w-0 flex-1">
+                <p className="text-[11px] font-medium text-[#8E6B29] dark:text-[#CFA95E]">
+                  {currentKhutbah.status === 'finalized' ? 'خطبة معتمدة وجاهزة' : 'الخطبة الحالية قيد التعديل'} · نحو {currentKhutbah.estimatedWords || 0} كلمة
                 </p>
-                <h3 className="font-serif-ar text-xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] truncate">
+                <h3 className="font-serif-ar text-xl font-bold text-[#171B18] dark:text-[#F3EFE7] leading-snug">
                   {currentKhutbah.title}
                 </h3>
               </div>
@@ -2168,10 +2168,20 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                 : 'border-[#E0D6C3] bg-[#EFE8D9]'
             }`}
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <span
-                className={`font-serif-ar text-lg font-bold truncate ${
-                  minbarTheme === 'dark' ? 'text-[#E4C98B]' : 'text-[#144535]'
+                aria-hidden="true"
+                className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded-md border text-[10.5px] font-serif-ar shrink-0 ${
+                  minbarTheme === 'dark'
+                    ? 'border-[#CFA95E]/40 text-[#E4C98B] bg-[#CFA95E]/10'
+                    : 'border-[#0F382B]/30 text-[#0F382B] bg-[#0F382B]/8'
+                }`}
+              >
+                مشكاة
+              </span>
+              <span
+                className={`font-serif-ar text-lg font-bold leading-snug truncate ${
+                  minbarTheme === 'dark' ? 'text-[#E4C98B]' : 'text-[#0F382B]'
                 }`}
               >
                 {currentKhutbah.title}

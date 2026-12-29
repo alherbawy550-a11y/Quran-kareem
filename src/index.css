@@ -3,27 +3,27 @@
 
 @layer base {
   :root {
-    --canvas: #FBF9F4;
-    --surface: #F3EFE6;
-    --card: #FFFFFF;
-    --ink: #1B1E1C;
-    --ink-muted: #5C615B;
-    --line: #E5DFD3;
-    --accent: #144535;
-    --accent-hover: #0F3629;
-    --gold: #8A6A2F;
+    --canvas: #F9F6EF;
+    --surface: #F1ECE1;
+    --card: #FFFDF9;
+    --ink: #171B18;
+    --ink-muted: #585F59;
+    --line: #E2D9C8;
+    --accent: #0F382B;
+    --accent-hover: #0B2A20;
+    --gold: #8E6B29;
   }
 
   .dark {
-    --canvas: #101714;
-    --surface: #17211C;
-    --card: #1C2722;
-    --ink: #F2EFE9;
-    --ink-muted: #A9B1A9;
-    --line: #28362F;
-    --accent: #2E7D63;
-    --accent-hover: #389375;
-    --gold: #C9A45C;
+    --canvas: #0B120F;
+    --surface: #121C17;
+    --card: #16221C;
+    --ink: #F3EFE7;
+    --ink-muted: #A4AEA5;
+    --line: #24342C;
+    --accent: #2C785F;
+    --accent-hover: #368E71;
+    --gold: #CFA95E;
   }
 
   html {
@@ -35,7 +35,77 @@
     background-color: var(--canvas);
     color: var(--ink);
     font-family: 'IBM Plex Sans Arabic', sans-serif;
+    text-rendering: optimizeLegibility;
   }
+}
+
+.mishkat-sanctuary-bg {
+  background-image:
+    radial-gradient(ellipse 70% 42% at 50% -4%, rgba(201, 164, 92, 0.11), transparent 72%),
+    radial-gradient(ellipse 52% 35% at 10% 18%, rgba(15, 56, 43, 0.045), transparent 70%);
+}
+
+.dark .mishkat-sanctuary-bg {
+  background-image:
+    radial-gradient(ellipse 70% 42% at 50% -4%, rgba(207, 169, 94, 0.09), transparent 72%),
+    radial-gradient(ellipse 55% 40% at 88% 12%, rgba(44, 120, 95, 0.08), transparent 70%);
+}
+
+.mishkat-corner-frame {
+  position: relative;
+}
+
+.mishkat-corner-frame::before,
+.mishkat-corner-frame::after {
+  content: '';
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  pointer-events: none;
+  border-color: rgba(201, 164, 92, 0.65);
+  z-index: 20;
+}
+
+.mishkat-corner-frame::before {
+  top: 10px;
+  right: 10px;
+  border-top: 1.5px solid rgba(201, 164, 92, 0.72);
+  border-right: 1.5px solid rgba(201, 164, 92, 0.72);
+}
+
+.mishkat-corner-frame::after {
+  bottom: 10px;
+  left: 10px;
+  border-bottom: 1.5px solid rgba(201, 164, 92, 0.72);
+  border-left: 1.5px solid rgba(201, 164, 92, 0.72);
+}
+
+@keyframes mishkat-wm-drift {
+  0% {
+    transform: translate3d(0%, 0%, 0);
+    opacity: 0.14;
+  }
+  25% {
+    transform: translate3d(-16%, 22%, 0);
+    opacity: 0.22;
+  }
+  50% {
+    transform: translate3d(14%, 34%, 0);
+    opacity: 0.13;
+  }
+  75% {
+    transform: translate3d(18%, 8%, 0);
+    opacity: 0.21;
+  }
+  100% {
+    transform: translate3d(0%, 0%, 0);
+    opacity: 0.14;
+  }
+}
+
+.mishkat-watermark-drift {
+  animation: mishkat-wm-drift 22s ease-in-out infinite;
+  will-change: transform, opacity;
 }
 
 .font-quran {
@@ -293,7 +363,8 @@
   .assistant-ring-spin,
   .assistant-flame-flicker,
   .assistant-aura-pulse,
-  .eq-bar {
+  .eq-bar,
+  .mishkat-watermark-drift {
     animation: none;
   }
 }

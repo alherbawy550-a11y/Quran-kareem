@@ -81,13 +81,13 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Desktop Fixed Right Side Navigation Rail (RTL primary edge) */}
       <aside
         aria-label="التنقل الجانبي"
-        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:right-0 lg:z-40 border-l border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4]/95 dark:bg-[#0E1512]/95 backdrop-blur-md transition-[width] duration-200 ${
+        className={`hidden lg:flex lg:flex-col lg:fixed lg:inset-y-0 lg:right-0 lg:z-40 border-l border-[#E2D9C8] dark:border-[#24342C] bg-[#F7F3EA]/95 dark:bg-[#0A110E]/96 backdrop-blur-md transition-[width] duration-200 ${
           collapsed ? 'lg:w-[76px]' : 'lg:w-64'
         }`}
       >
         {/* Top Wordmark + Collapse Button */}
         <div
-          className={`h-16 shrink-0 border-b border-[#E5DFD3] dark:border-[#28362F] flex items-center ${
+          className={`h-16 shrink-0 border-b border-[#E2D9C8] dark:border-[#24342C] flex items-center ${
             collapsed ? 'justify-center px-2' : 'justify-between px-4'
           }`}
         >
@@ -95,9 +95,15 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               onClick={() => handleNav('home')}
-              className="flex items-center gap-2.5 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#144535] rounded-lg"
+              className="flex items-center gap-2.5 text-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F382B] rounded-lg"
             >
-              <span className="font-serif-ar text-2xl font-bold text-[#144535] dark:text-[#F2EFE9] leading-none">
+              <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg bg-[#0F382B] dark:bg-[#183328] border border-[#CFA95E]/45 text-[#E8CF92] shrink-0">
+                <svg viewBox="0 0 24 24" fill="none" className="w-4 h-4" aria-hidden="true">
+                  <path d="M12 2.2 18.8 5.2 21.8 12 18.8 18.8 12 21.8 5.2 18.8 2.2 12 5.2 5.2Z" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M12 6.8c2.2 2.5 3.1 4.4 3.1 6.1a3.1 3.1 0 1 1-6.2 0c0-1.7.9-3.6 3.1-6.1Z" fill="currentColor" />
+                </svg>
+              </span>
+              <span className="font-serif-ar text-2xl font-bold text-[#0F382B] dark:text-[#F3EFE7] leading-none">
                 مشكاة
               </span>
             </button>
@@ -248,23 +254,31 @@ export const Header: React.FC<HeaderProps> = ({
       </aside>
 
       {/* Mobile / Tablet Compact Top Bar */}
-      <header className="lg:hidden sticky top-0 z-40 border-b border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4]/95 dark:bg-[#101714]/95 backdrop-blur-sm">
+      <header className="lg:hidden sticky top-0 z-40 border-b border-[#E2D9C8] dark:border-[#24342C] bg-[#F9F6EF]/95 dark:bg-[#0B120F]/95 backdrop-blur-sm">
         <div className="px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
               onClick={() => setMobileOpen(true)}
               aria-label="فتح القائمة الجانبية"
-              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] transition-colors"
+              className="inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#171B18] dark:text-[#F3EFE7] hover:bg-[#F1ECE1] dark:hover:bg-[#16221C] transition-colors"
             >
               <Menu className="w-5 h-5" />
             </button>
             <button
               type="button"
               onClick={() => handleNav('home')}
-              className="font-serif-ar text-2xl font-bold text-[#144535] dark:text-[#F2EFE9] tracking-tight leading-none"
+              className="inline-flex items-center gap-2"
             >
-              مشكاة
+              <span className="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-[#0F382B] dark:bg-[#183328] border border-[#CFA95E]/45 text-[#E8CF92] shrink-0">
+                <svg viewBox="0 0 24 24" fill="none" className="w-3.5 h-3.5" aria-hidden="true">
+                  <path d="M12 2.2 18.8 5.2 21.8 12 18.8 18.8 12 21.8 5.2 18.8 2.2 12 5.2 5.2Z" stroke="currentColor" strokeWidth="1.5" />
+                  <path d="M12 6.8c2.2 2.5 3.1 4.4 3.1 6.1a3.1 3.1 0 1 1-6.2 0c0-1.7.9-3.6 3.1-6.1Z" fill="currentColor" />
+                </svg>
+              </span>
+              <span className="font-serif-ar text-2xl font-bold text-[#0F382B] dark:text-[#F3EFE7] tracking-tight leading-none">
+                مشكاة
+              </span>
             </button>
           </div>
 

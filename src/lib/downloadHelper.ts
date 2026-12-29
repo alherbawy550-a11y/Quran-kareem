@@ -67,10 +67,14 @@ export function downloadLibraryFile(item: LibraryFileItem, formatOverride?: 'htm
   .author { font-family: Tahoma, Arial, sans-serif; font-size:13px; color:#144535; font-weight:bold; margin:0 0 10px 0; }
   .summary { font-size:15.5px; line-height:1.95; color:#5c615b; margin:0; }
   .footer { margin-top:34px; padding-top:14px; border-top:1px solid #e5dfd3; font-family: Tahoma, Arial, sans-serif; font-size:12px; color:#6c726c; text-align:center; }
-  @media print { body { background:#ffffff; padding:18px; } }
+  .watermark { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%) rotate(-24deg); font-size:74px; color:rgba(15,56,43,0.045); font-weight:bold; pointer-events:none; user-select:none; white-space:nowrap; z-index:0; }
+  .doc-wrap { position:relative; z-index:1; }
+  @media print { body { background:#ffffff; padding:18px; } .watermark { color:rgba(15,56,43,0.055); } }
 </style>
 </head>
 <body>
+  <div class="watermark" aria-hidden="true">منصة مشكاة</div>
+  <div class="doc-wrap">
   <div class="header">
     <div class="kicker">مكتبة مشكاة للقرآن الكريم — ${escapeHtml(item.category)} · ${escapeHtml(item.pagesLabel)}</div>
     <h1>${escapeHtml(item.title)}</h1>
@@ -79,6 +83,7 @@ export function downloadLibraryFile(item: LibraryFileItem, formatOverride?: 'htm
   </div>
   ${sectionsHtml}
   <div class="footer">تم التحميل مباشرة من منصة مشكاة للقرآن الكريم — يمكنك استخدام الطباعة (Ctrl+P) لحفظ الملف بصيغة PDF.</div>
+  </div>
 </body>
 </html>`;
 
@@ -242,9 +247,14 @@ export function downloadKhutbahHtml(doc: KhutbahDocument) {
   .pause { text-align:center; color:#8a6a2f; font-style:italic; padding:12px 0; margin:20px 0; border-top:1px dashed #d8d0c1; border-bottom:1px dashed #d8d0c1; font-size:15px; }
   .dua { background:#f3efe6; padding:18px 22px; border-radius:10px; border-right:3px solid #144535; font-size:17px; line-height:2.1; white-space:pre-line; }
   .footer { margin-top:36px; padding-top:14px; border-top:1px solid #e5dfd3; font-family: Tahoma, Arial, sans-serif; font-size:12px; color:#6c726c; text-align:center; }
+  .watermark { position:fixed; top:50%; left:50%; transform:translate(-50%,-50%) rotate(-24deg); font-size:74px; color:rgba(15,56,43,0.045); font-weight:bold; pointer-events:none; user-select:none; white-space:nowrap; z-index:0; }
+  .doc-wrap { position:relative; z-index:1; }
+  @media print { body { background:#ffffff; padding:18px; } .watermark { color:rgba(15,56,43,0.055); } }
 </style>
 </head>
 <body>
+  <div class="watermark" aria-hidden="true">منبر مشكاة</div>
+  <div class="doc-wrap">
   <div class="header">
     <div class="kicker">منبر مشكاة — ${escapeHtml(doc.occasion)} · ${escapeHtml(doc.durationLabel)}${doc.estimatedWords ? ` · نحو ${doc.estimatedWords} كلمة` : ''}</div>
     <h1>${escapeHtml(doc.title)}</h1>
@@ -267,6 +277,7 @@ export function downloadKhutbahHtml(doc: KhutbahDocument) {
   ${actionsHtml}
   ${tipsHtml}
   <div class="footer">تم الإعداد عبر منبر مشكاة للقرآن الكريم — يُنصح بمراجعة النص النهائي وتثبيت الآيات والأحاديث قبل الإلقاء.</div>
+  </div>
 </body>
 </html>`;
 
