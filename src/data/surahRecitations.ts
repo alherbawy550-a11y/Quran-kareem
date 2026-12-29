@@ -125,21 +125,35 @@ export const ALL_114_SURAHS_META: SurahMetaRow[] = [
   { number: 114, name: 'الناس', ayahs: 6, type: 'مكية' },
 ];
 
-const FEATURED_CINEMA_RECITER_IDS = [
-  'minshawi-mujawwad',
-  'abdulbasit-mujawwad',
-  'husary',
-  'mustafa-ismail',
-  'alafasy',
-  'maher',
-  'dosari',
-] as const;
+export interface CinemaReciterCard {
+  id: string;
+  shortName: string;
+  fullName: string;
+  styleLabel: string;
+  country: string;
+  isEgyptian: boolean;
+}
+
+export const FEATURED_CINEMA_RECITERS: CinemaReciterCard[] = [
+  { id: 'minshawi-mujawwad', shortName: 'المنشاوي (المجوّد)', fullName: 'محمد صديق المنشاوي (المجوّد)', styleLabel: 'مجوّد · حفص', country: 'مصر', isEgyptian: true },
+  { id: 'minshawi', shortName: 'المنشاوي (مرتل)', fullName: 'محمد صديق المنشاوي', styleLabel: 'مرتل · حفص', country: 'مصر', isEgyptian: true },
+  { id: 'abdulbasit-mujawwad', shortName: 'عبد الباسط (المجوّد)', fullName: 'عبد الباسط عبد الصمد (المجوّد)', styleLabel: 'مجوّد · حفص', country: 'مصر', isEgyptian: true },
+  { id: 'abdulbasit', shortName: 'عبد الباسط (مرتل)', fullName: 'عبد الباسط عبد الصمد', styleLabel: 'مرتل · حفص', country: 'مصر', isEgyptian: true },
+  { id: 'husary', shortName: 'الحصري (مرتل)', fullName: 'محمود خليل الحصري', styleLabel: 'مرتل · حفص', country: 'مصر', isEgyptian: true },
+  { id: 'husary-muallim', shortName: 'الحصري (المعلّم)', fullName: 'محمود خليل الحصري (المعلّم)', styleLabel: 'المصحف المعلّم', country: 'مصر', isEgyptian: true },
+  { id: 'mustafa-ismail', shortName: 'مصطفى إسماعيل', fullName: 'مصطفى إسماعيل', styleLabel: 'مرتل · حفص', country: 'مصر', isEgyptian: true },
+  { id: 'banna', shortName: 'محمود علي البنا', fullName: 'محمود علي البنا', styleLabel: 'مرتل · حفص', country: 'مصر', isEgyptian: true },
+  { id: 'tablawi', shortName: 'الطبلاوي', fullName: 'محمد محمود الطبلاوي', styleLabel: 'مرتل · حفص', country: 'مصر', isEgyptian: true },
+  { id: 'alafasy', shortName: 'مشاري العفاسي', fullName: 'مشاري راشد العفاسي', styleLabel: 'مرتل · حفص', country: 'الكويت', isEgyptian: false },
+  { id: 'maher', shortName: 'ماهر المعيقلي', fullName: 'ماهر المعيقلي', styleLabel: 'مرتل · حفص', country: 'السعودية', isEgyptian: false },
+  { id: 'dosari', shortName: 'ياسر الدوسري', fullName: 'ياسر الدوسري', styleLabel: 'مرتل · حفص', country: 'السعودية', isEgyptian: false },
+];
 
 const SLEEP_SURAHS = new Set([18, 32, 36, 55, 56, 67, 73, 87, 93, 94, 112, 113, 114]);
 
 /**
- * Generates 798 verified, instant-play complete Quran surah recitations
- * (7 iconic Egyptian & Haram reciters × 114 surahs) backed by live MP3Quran CDN servers.
+ * Generates 1,368 verified, instant-play complete Quran surah recitations
+ * (12 iconic Egyptian & Haram reciters × 114 surahs) backed by live MP3Quran CDN servers.
  */
 export function buildFullRecitationCatalog(): VideoLessonItem[] {
   const reciterMap = new Map(RECITERS.map((r) => [r.id, r]));
@@ -147,19 +161,18 @@ export function buildFullRecitationCatalog(): VideoLessonItem[] {
 
   for (const surah of ALL_114_SURAHS_META) {
     const isSleep = SLEEP_SURAHS.has(surah.number);
-    for (const rId of FEATURED_CINEMA_RECITER_IDS) {
-      const reciter = reciterMap.get(rId);
+    for (const meta of FEATURED_CINEMA_RECITERS) {
+      const reciter = reciterMap.get(meta.id);
       if (!reciter) continue;
       const audioUrl = getSurahAudioUrl(reciter, surah.number);
-      const isShortEgypt = reciter.id === 'husary' ? 'الحصري' : reciter.id === 'minshawi-mujawwad' ? 'المنشاوي' : reciter.id === 'abdulbasit-mujawwad' ? 'عبد الباسط' : reciter.id === 'mustafa-ismail' ? 'مصطفى إسماعيل' : reciter.name;
       const category: VideoLessonItem['category'] =
-        isSleep && (rId === 'alafasy' || rId === 'maher' || rId === 'dosari')
+        isSleep && (meta.id === 'alafasy' || meta.id === 'maher' || meta.id === 'dosari')
           ? 'sleep'
           : 'egypt_recitations';
 
       items.push({
-        id: `rec-${rId}-${String(surah.number).padStart(3, '0')}`,
-        title: `سورة ${surah.name} كاملة — ${isShortEgypt}`,
+        id: `rec-${meta.id}-${String(surah.number).padStart(3, '0')}`,
+        title: `سورة ${surah.name} كاملة — ${meta.shortName}`,
         instructor: reciter.name,
         category,
         youtubeId: '',
@@ -169,7 +182,7 @@ export function buildFullRecitationCatalog(): VideoLessonItem[] {
         reciterId: reciter.id,
         revelationLabel: surah.type,
         ayahCount: surah.ayahs,
-        durationLabel: `${reciter.riwayahTag === 'mujawwad' ? 'مجوّد' : 'مرتل'} · ${surah.type} · ${surah.ayahs} آية`,
+        durationLabel: `${meta.styleLabel} · ${surah.type} · ${surah.ayahs} آية`,
         description: `تلاوة كاملة عالية الجودة لسورة ${surah.name} (${surah.ayahs} آية · ${surah.type}) بصوت فضيلة الشيخ ${reciter.name}. ${reciter.description}${isSleep ? ' مناسبة للاستماع قبل النوم والسكينة.' : ''}`,
       });
     }

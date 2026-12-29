@@ -4,12 +4,15 @@ import {
   Bookmark,
   BookOpen,
   Check,
+  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
   Eye,
   FileDown,
   FileText,
+  LayoutGrid,
+  List,
   Plus,
   Printer,
   Search,
@@ -23,6 +26,7 @@ import { downloadLibraryFile, downloadStudyNote } from '../lib/downloadHelper';
 import { db } from '../lib/firebase';
 import { sanitizeHttpsUrl } from '../lib/security';
 import { MishkatShareTarget } from '../lib/shareHelper';
+import { normalizeArabicSearch } from '../lib/videoLibrary';
 import { AdminTab, BookResourceItem, LibraryFileItem, StudyNoteRecord } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 
@@ -34,6 +38,9 @@ interface LibraryViewProps {
 }
 
 const FAV_BOOKS_STORAGE_KEY = 'mishkat_fav_books_v1';
+const READ_ITEMS_STORAGE_KEY = 'mishkat_library_read_v1';
+type BookSortOption = 'default' | 'direct_first' | 'title';
+type ReaderTheme = 'default' | 'sepia' | 'dark';
 
 const FILE_CATEGORIES = [
   'الكل',
@@ -103,14 +110,29 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   const [bookCategory, setBookCategory] = useState<'all' | BookResourceItem['category']>('all');
   const [shelfFilter, setShelfFilter] = useState<'all' | 'direct' | 'favorites'>('all');
   const [bookSearch, setBookSearch] = useState('');
+  const [fileSearch, setFileSearch] = useState('');
+  const [bookSort, setBookSort] = useState<BookSortOption>('default');
+  const [bookViewMode, setBookViewMode] = useState<'grid' | 'list'>('grid');
   const [dynamicBooks, setDynamicBooks] = useState<BookResourceItem[]>([]);
   const [previewItem, setPreviewItem] = useState<LibraryFileItem | null>(null);
   const [previewBook, setPreviewBook] = useState<BookResourceItem | null>(null);
   const [readerFontSize, setReaderFontSize] = useState<number>(16);
+  const [readerTheme, setReaderTheme] = useState<ReaderTheme>('default');
+  const [readerSerif, setReaderSerif] = useState<boolean>(false);
+  const [readerProgress, setReaderProgress] = useState<number>(0);
   const [readerCopied, setReaderCopied] = useState(false);
   const [favoriteBookIds, setFavoriteBookIds] = useState<string[]>(() => {
     try {
       const raw = localStorage.getItem(FAV_BOOKS_STORAGE_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+  const [readIds, setReadIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem(READ_ITEMS_STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
       return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
     } catch {
@@ -136,6 +158,18 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
       const next = prev.includes(bookId) ? prev.filter((id) => id !== bookId) : [bookId, ...prev];
       try {
         localStorage.setItem(FAV_BOOKS_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  const toggleReadId = (id: string) => {
+    setReadIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
+      try {
+        localStorage.setItem(READ_ITEMS_STORAGE_KEY, JSON.stringify(next));
       } catch {
         // ignore storage errors
       }
@@ -206,8 +240,8 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
   );
 
   const filteredBooks = useMemo(() => {
-    const q = bookSearch.trim().toLowerCase();
-    return allBooks.filter((b) => {
+    const q = normalizeArabicSearch(bookSearch);
+    const list = allBooks.filter((b) => {
       const catMatch = bookCategory === 'all' || b.category === bookCategory;
       if (!catMatch) return false;
       if (shelfFilter === 'direct' && !(b.directFileId && filesById.has(b.directFileId))) {
@@ -217,18 +251,29 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         return false;
       }
       if (!q) return true;
-      return (
-        b.title.toLowerCase().includes(q) ||
-        b.author.toLowerCase().includes(q) ||
-        b.summary.toLowerCase().includes(q)
-      );
+      return normalizeArabicSearch(`${b.title} ${b.author} ${b.summary}`).includes(q);
     });
-  }, [allBooks, bookCategory, bookSearch, favoriteBookIds, filesById, shelfFilter]);
+    if (bookSort === 'title') {
+      return [...list].sort((a, b) => a.title.localeCompare(b.title, 'ar'));
+    }
+    if (bookSort === 'direct_first') {
+      return [...list].sort(
+        (a, b) =>
+          Number(Boolean(b.directFileId && filesById.has(b.directFileId))) -
+          Number(Boolean(a.directFileId && filesById.has(a.directFileId)))
+      );
+    }
+    return list;
+  }, [allBooks, bookCategory, bookSearch, bookSort, favoriteBookIds, filesById, shelfFilter]);
 
   const filteredFiles = useMemo(() => {
-    if (category === 'الكل') return LIBRARY_FILES;
-    return LIBRARY_FILES.filter((f) => f.category === category);
-  }, [category]);
+    const q = normalizeArabicSearch(fileSearch);
+    return LIBRARY_FILES.filter((f) => {
+      if (category !== 'الكل' && f.category !== category) return false;
+      if (!q) return true;
+      return normalizeArabicSearch(`${f.title} ${f.author || ''} ${f.summary} ${f.category}`).includes(q);
+    });
+  }, [category, fileSearch]);
 
   const handleSaveNote = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -297,6 +342,11 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               <FileDown className="w-3.5 h-3.5" />
               {LIBRARY_FILES.length} كُتيّب وكتاب جاهز للتحميل المباشر
             </button>
+            <span>·</span>
+            <span className="inline-flex items-center gap-1 text-[#8A6A2F] dark:text-[#C9A45C]">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {readIds.length} مُنجَز قراءة
+            </span>
           </div>
         </div>
 
@@ -326,15 +376,45 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </p>
             </div>
 
-            <div className="relative w-full md:w-72">
-              <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <input
-                type="search"
-                value={bookSearch}
-                onChange={(e) => setBookSearch(e.target.value)}
-                placeholder="ابحث باسم الكتاب أو المؤلف..."
-                className="w-full pr-9 pl-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/40"
-              />
+            <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+              <div className="relative flex-1 md:w-64">
+                <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="search"
+                  value={bookSearch}
+                  onChange={(e) => setBookSearch(e.target.value)}
+                  placeholder="ابحث باسم الكتاب أو المؤلف..."
+                  className="w-full pr-9 pl-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/40"
+                />
+              </div>
+              <select
+                value={bookSort}
+                onChange={(e) => setBookSort(e.target.value as BookSortOption)}
+                aria-label="ترتيب الكتب"
+                className="px-2.5 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9]"
+              >
+                <option value="default">الافتراضي</option>
+                <option value="direct_first">التحميل المباشر أولاً</option>
+                <option value="title">حسب العنوان</option>
+              </select>
+              <div className="inline-flex items-center p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722]">
+                <button
+                  type="button"
+                  onClick={() => setBookViewMode('grid')}
+                  aria-label="عرض شبكة"
+                  className={`p-1.5 rounded-md ${bookViewMode === 'grid' ? 'bg-white dark:bg-[#144535] text-[#144535] dark:text-white shadow-sm' : 'text-[#5C615B]'}`}
+                >
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setBookViewMode('list')}
+                  aria-label="عرض قائمة"
+                  className={`p-1.5 rounded-md ${bookViewMode === 'list' ? 'bg-white dark:bg-[#144535] text-[#144535] dark:text-white shadow-sm' : 'text-[#5C615B]'}`}
+                >
+                  <List className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
           </div>
 
@@ -404,7 +484,7 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               : 'لا توجد كتب مطابقة للبحث أو التصفية الحالية.'}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          <div className={bookViewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6' : 'grid grid-cols-1 gap-3.5'}>
             {filteredBooks.map((book) => {
               const cover = BOOK_COVER_STYLES[book.category] || BOOK_COVER_STYLES.tafsir;
               const linkedFile = book.directFileId ? filesById.get(book.directFileId) : undefined;
@@ -535,14 +615,26 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         id="direct-downloads-section"
         className="space-y-6 pt-8 border-t border-[#E5DFD3] dark:border-[#28362F]"
       >
-        <div className="space-y-1.5">
-          <h2 className="font-serif-ar text-2xl sm:text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
-            <FileDown className="w-6 h-6 text-[#144535] dark:text-[#C9A45C]" />
-            الكتب والكُتيّبات الجاهزة للتحميل المباشر
-          </h2>
-          <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
-            {LIBRARY_FILES.length} إصداراً كاملاً جاهزاً للتحميل الفوري بصيغة PDF/HTML للطباعة أو TXT للقراءة على أي جهاز.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+          <div className="space-y-1.5">
+            <h2 className="font-serif-ar text-2xl sm:text-3xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] inline-flex items-center gap-2">
+              <FileDown className="w-6 h-6 text-[#144535] dark:text-[#C9A45C]" />
+              الكتب والكُتيّبات الجاهزة للتحميل المباشر
+            </h2>
+            <p className="text-xs text-[#5C615B] dark:text-[#A9B1A9]">
+              {LIBRARY_FILES.length} إصداراً كاملاً جاهزاً للتحميل الفوري بصيغة PDF/HTML للطباعة أو TXT للقراءة على أي جهاز.
+            </p>
+          </div>
+          <div className="relative w-full sm:w-72">
+            <Search className="w-4 h-4 text-[#5C615B] dark:text-[#A9B1A9] absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              value={fileSearch}
+              onChange={(e) => setFileSearch(e.target.value)}
+              placeholder="ابحث داخل الكُتيّبات المباشرة..."
+              className="w-full pr-9 pl-3 py-2 text-xs rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] bg-white dark:bg-[#17211C] text-[#1B1E1C] dark:text-[#F2EFE9] focus:outline-none focus:ring-2 focus:ring-[#144535]/40"
+            />
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722] w-fit">
@@ -908,73 +1000,120 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-w-3xl w-full max-h-[88vh] flex flex-col rounded-2xl bg-[#FEFDF9] dark:bg-[#141D18] border border-[#E5DFD3] dark:border-[#28362F] overflow-hidden shadow-2xl"
+            className={`max-w-3xl w-full max-h-[88vh] flex flex-col rounded-2xl border overflow-hidden shadow-2xl transition-colors ${
+              readerTheme === 'sepia'
+                ? 'bg-[#F5EBD6] text-[#3B2E1A] border-[#D8C5A0]'
+                : readerTheme === 'dark'
+                ? 'bg-[#0E1512] text-[#ECEAE4] border-[#28362F]'
+                : 'bg-[#FEFDF9] dark:bg-[#141D18] text-[#1B1E1C] dark:text-[#F2EFE9] border-[#E5DFD3] dark:border-[#28362F]'
+            }`}
           >
+            {/* Live reading scroll progress line */}
+            <div className="h-1 w-full bg-black/10 shrink-0">
+              <div
+                className="h-full bg-gradient-to-l from-[#C9A45C] to-[#144535] transition-[width] duration-150"
+                style={{ width: `${readerProgress}%` }}
+              />
+            </div>
+
             {/* Reader Top Bar */}
-            <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-[#E5DFD3] dark:border-[#28362F] bg-[#FBF9F4] dark:bg-[#101714]">
+            <div className="flex items-start justify-between gap-4 px-6 py-5 border-b border-current/10">
               <div className="space-y-1 min-w-0">
                 <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C]">
                   {previewItem.category} · {previewItem.pagesLabel}
                 </p>
-                <h2 className="font-serif-ar text-2xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9] leading-snug">
+                <h2 className="font-serif-ar text-2xl font-bold leading-snug">
                   {previewItem.title}
                 </h2>
                 {previewItem.author && (
-                  <p className="text-xs font-medium text-[#144535] dark:text-[#98C9B7]">
-                    {previewItem.author}
-                  </p>
+                  <p className="text-xs font-medium opacity-80">{previewItem.author}</p>
                 )}
               </div>
               <button
                 type="button"
-                onClick={() => setPreviewItem(null)}
+                onClick={() => {
+                  setPreviewItem(null);
+                  setReaderProgress(0);
+                }}
                 aria-label="إغلاق القارئ"
-                className="p-2 rounded-lg text-[#5C615B] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] shrink-0"
+                className="p-2 rounded-lg hover:bg-black/10 shrink-0"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
             {/* Reader Controls */}
-            <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-2.5 border-b border-[#E5DFD3] dark:border-[#28362F] bg-white/70 dark:bg-[#17211C]/70 text-xs">
-              <div className="flex items-center gap-1.5">
-                <span className="text-[#5C615B] dark:text-[#A9B1A9] ml-1">حجم الخط:</span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-2.5 border-b border-current/10 text-xs">
+              <div className="flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={() => setReaderFontSize((s) => Math.max(13, s - 2))}
-                  className="px-2.5 py-1 rounded-md border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+                  className="px-2 py-1 rounded-md border border-current/20 hover:bg-black/5"
                 >
                   A-
                 </button>
-                <span className="tabular-nums w-8 text-center text-[#5C615B] dark:text-[#A9B1A9]">
-                  {readerFontSize}
-                </span>
+                <span className="tabular-nums w-7 text-center opacity-75">{readerFontSize}</span>
                 <button
                   type="button"
                   onClick={() => setReaderFontSize((s) => Math.min(26, s + 2))}
-                  className="px-2.5 py-1 rounded-md border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+                  className="px-2 py-1 rounded-md border border-current/20 hover:bg-black/5"
                 >
                   A+
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setReaderSerif((f) => !f)}
+                  className={`px-2.5 py-1 rounded-md border border-current/20 ${readerSerif ? 'font-serif-ar font-bold bg-[#144535] text-white border-[#144535]' : ''}`}
+                >
+                  {readerSerif ? 'خط تراثي' : 'خط حديث'}
+                </button>
+                <div className="inline-flex items-center gap-1 mr-1">
+                  {([
+                    { id: 'default', label: 'عادي' },
+                    { id: 'sepia', label: 'ورقي' },
+                    { id: 'dark', label: 'ليلي' },
+                  ] as const).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setReaderTheme(t.id)}
+                      className={`px-2 py-1 rounded-md border text-[11px] ${
+                        readerTheme === t.id
+                          ? 'bg-[#C9A45C] text-[#101714] border-[#C9A45C] font-semibold'
+                          : 'border-current/20 opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => toggleReadId(previewItem.id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border ${
+                    readIds.includes(previewItem.id)
+                      ? 'bg-[#144535] text-white border-[#144535]'
+                      : 'border-current/20 hover:bg-black/5'
+                  }`}
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  {readIds.includes(previewItem.id) ? 'تمت القراءة' : 'تحديد كمقروء'}
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleCopyReaderText(previewItem)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-current/20 hover:bg-black/5"
                 >
-                  {readerCopied ? (
-                    <Check className="w-3.5 h-3.5 text-[#144535] dark:text-[#84C9AF]" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5" />
-                  )}
-                  {readerCopied ? 'تم النسخ' : 'نسخ النص'}
+                  {readerCopied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  {readerCopied ? 'تم النسخ' : 'نسخ'}
                 </button>
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722]"
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-current/20 hover:bg-black/5"
                 >
                   <Printer className="w-3.5 h-3.5" />
                   طباعة
@@ -982,10 +1121,17 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               </div>
             </div>
 
-            {/* Reader Content */}
-            <div className="flex-1 overflow-y-auto px-6 sm:px-9 py-6 space-y-6">
+            {/* Reader Content with Scroll Progress */}
+            <div
+              onScroll={(e) => {
+                const el = e.currentTarget;
+                const maxScroll = el.scrollHeight - el.clientHeight;
+                setReaderProgress(maxScroll > 0 ? Math.min(100, Math.round((el.scrollTop / maxScroll) * 100)) : 100);
+              }}
+              className={`flex-1 overflow-y-auto px-6 sm:px-9 py-6 space-y-6 ${readerSerif ? 'font-serif-ar' : ''}`}
+            >
               <p
-                className="text-[#5C615B] dark:text-[#A9B1A9] border-r-2 border-[#C9A45C] pr-4 leading-relaxed"
+                className="opacity-85 border-r-2 border-[#C9A45C] pr-4 leading-relaxed"
                 style={{ fontSize: `${Math.max(13, readerFontSize - 1)}px` }}
               >
                 {previewItem.summary}
@@ -994,13 +1140,13 @@ export const LibraryView: React.FC<LibraryViewProps> = ({
               {previewItem.sections.map((s, idx) => (
                 <div
                   key={idx}
-                  className="space-y-2 pb-5 border-b border-[#E5DFD3]/70 dark:border-[#28362F]/70 last:border-b-0"
+                  className="space-y-2 pb-5 border-b border-current/10 last:border-b-0"
                 >
                   <h3 className="font-serif-ar text-xl font-bold text-[#144535] dark:text-[#E4C98B]">
                     {idx + 1}. {s.heading}
                   </h3>
                   <p
-                    className="text-[#2B302D] dark:text-[#E4EAE4] whitespace-pre-line leading-[2.05]"
+                    className="whitespace-pre-line leading-[2.05]"
                     style={{ fontSize: `${readerFontSize}px` }}
                   >
                     {s.body}
