@@ -794,7 +794,7 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
       {/* Editorial Hero Banner */}
       <section className="relative overflow-hidden rounded-3xl border border-[#DFD5C0] dark:border-white/10 min-h-[250px] sm:min-h-[290px] flex items-end">
         <img
-          src="/assets/seerah-madinah-golden.jpg"
+          src="./assets/seerah-madinah-golden.jpg"
           alt="ساحة معمارية مستوحاة من عمارة المدينة المنورة وقت الشروق"
           className="absolute inset-0 w-full h-full object-cover object-center"
         />
@@ -997,7 +997,7 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
       {subTab === 'prophets' && (
         <div className="relative overflow-hidden rounded-2xl border border-[#DFD5C0] dark:border-white/10 h-36 sm:h-44 flex items-end">
           <img
-            src="/assets/prophets-desert-dawn.jpg"
+            src="./assets/prophets-desert-dawn.jpg"
             alt="كثبان وجبال الصحراء العربية عند شروق الشمس"
             className="absolute inset-0 w-full h-full object-cover object-center"
           />
@@ -1016,7 +1016,7 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
       {subTab === 'righteous' && (
         <div className="relative overflow-hidden rounded-2xl border border-[#DFD5C0] dark:border-white/10 h-36 sm:h-44 flex items-end">
           <img
-            src="/assets/righteous-manuscripts-hall.jpg"
+            src="./assets/righteous-manuscripts-hall.jpg"
             alt="قاعة دراسة تراثية إسلامية مضاءة بأشعة الشمس"
             className="absolute inset-0 w-full h-full object-cover object-center"
           />

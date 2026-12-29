@@ -406,7 +406,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onO
             >
               <div className="relative h-44 w-full overflow-hidden">
                 <img
-                  src="/assets/seerah-madinah-golden.jpg"
+                  src="./assets/seerah-madinah-golden.jpg"
                   alt="السيرة النبوية الشريفة"
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
@@ -432,7 +432,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onO
             >
               <div className="relative h-44 w-full overflow-hidden">
                 <img
-                  src="/assets/prophets-desert-dawn.jpg"
+                  src="./assets/prophets-desert-dawn.jpg"
                   alt="قصص الأنبياء في القرآن الكريم"
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />
@@ -458,7 +458,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onO
             >
               <div className="relative h-44 w-full overflow-hidden">
                 <img
-                  src="/assets/righteous-manuscripts-hall.jpg"
+                  src="./assets/righteous-manuscripts-hall.jpg"
                   alt="قصص الصالحين والصحابة"
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
                 />

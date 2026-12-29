@@ -1,7 +1,9 @@
-name: Deploy to GitHub Pages
+name: Build Check & Deploy to GitHub Pages
 
 on:
   push:
+    branches: [main, master]
+  pull_request:
     branches: [main, master]
   workflow_dispatch:
 
@@ -16,6 +18,7 @@ concurrency:
 
 jobs:
   build:
+    name: Type Check & Build Web App
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -27,17 +30,28 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install
+        run: npm install --no-audit --no-fund
 
-      - name: Build production app
+      - name: TypeScript check
+        run: npm run lint
+
+      - name: Build production web app
         run: npm run build
 
+      - name: Prepare GitHub Pages SPA fallback
+        run: |
+          touch dist/.nojekyll
+          cp dist/index.html dist/404.html
+
       - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
   deploy:
+    name: Deploy to GitHub Pages
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
