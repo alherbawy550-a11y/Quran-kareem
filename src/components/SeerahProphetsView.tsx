@@ -8,7 +8,9 @@ import {
   Check,
   CheckCircle2,
   Copy,
+  Crown,
   Download,
+  GraduationCap,
   Heart,
   History,
   MapPin,
@@ -43,13 +45,26 @@ import {
   RIGHTEOUS_GROUP_LABELS,
   type RighteousGroup,
 } from '../data/righteousData';
+import {
+  COMPANIONS_FIQH_QUIZ,
+  FIQH_CATEGORY_LABELS,
+  FIQH_EDUCATIONAL_LESSONS,
+  MOTHERS_OF_BELIEVERS,
+  TEN_PROMISED_PARADISE,
+  type FiqhCategory,
+} from '../data/companionsFiqhData';
 import type { MishkatShareTarget } from '../lib/shareHelper';
+
+const ALL_QUIZ_QUESTIONS = [...ENCYCLOPEDIA_QUIZ, ...COMPANIONS_FIQH_QUIZ];
 
 export type SeerahSubTab =
   | 'seerah'
   | 'prophets'
+  | 'promised'
+  | 'mothers'
   | 'righteous'
   | 'battles'
+  | 'fiqh'
   | 'shamail'
   | 'quiz';
 
@@ -112,6 +127,7 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
   const [seerahEra, setSeerahEra] = useState<'all' | SeerahEra>('all');
   const [prophetGroup, setProphetGroup] = useState<'all' | ProphetGroup>('all');
   const [righteousGroup, setRighteousGroup] = useState<'all' | RighteousGroup>('all');
+  const [fiqhCategory, setFiqhCategory] = useState<'all' | FiqhCategory>('all');
   const [shamailFilter, setShamailFilter] = useState<'all' | 'physical' | 'character' | 'household' | 'miracles'>('all');
   const [bookmarksOnly, setBookmarksOnly] = useState(false);
 
@@ -146,8 +162,11 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
       setSubTab(initialSubTab);
       if (initialSubTab === 'seerah') setSelectedId(SEERAH_CHAPTERS[0].id);
       if (initialSubTab === 'prophets') setSelectedId(PROPHETS_DATA[0].id);
+      if (initialSubTab === 'promised') setSelectedId(TEN_PROMISED_PARADISE[0].id);
+      if (initialSubTab === 'mothers') setSelectedId(MOTHERS_OF_BELIEVERS[0].id);
       if (initialSubTab === 'righteous') setSelectedId(RIGHTEOUS_DATA[0].id);
       if (initialSubTab === 'battles') setSelectedId(SEERAH_BATTLES[0].id);
+      if (initialSubTab === 'fiqh') setSelectedId(FIQH_EDUCATIONAL_LESSONS[0].id);
       setMobileReaderOpen(false);
     }
   }, [initialSubTab]);
@@ -202,13 +221,22 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
   };
 
   const totalReadableCount =
-    SEERAH_CHAPTERS.length + PROPHETS_DATA.length + RIGHTEOUS_DATA.length + SEERAH_BATTLES.length;
+    SEERAH_CHAPTERS.length +
+    PROPHETS_DATA.length +
+    TEN_PROMISED_PARADISE.length +
+    MOTHERS_OF_BELIEVERS.length +
+    RIGHTEOUS_DATA.length +
+    SEERAH_BATTLES.length +
+    FIQH_EDUCATIONAL_LESSONS.length;
   const completedCount = useMemo(() => {
     const validSet = new Set([
       ...SEERAH_CHAPTERS.map((c) => c.id),
       ...PROPHETS_DATA.map((p) => p.id),
+      ...TEN_PROMISED_PARADISE.map((c) => c.id),
+      ...MOTHERS_OF_BELIEVERS.map((m) => m.id),
       ...RIGHTEOUS_DATA.map((r) => r.id),
       ...SEERAH_BATTLES.map((b) => b.id),
+      ...FIQH_EDUCATIONAL_LESSONS.map((f) => f.id),
     ]);
     return readIds.filter((id) => validSet.has(id)).length;
   }, [readIds]);
@@ -295,9 +323,43 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
     });
   }, [shamailFilter, normalizedQuery]);
 
+  const filteredPromised = useMemo(() => {
+    return TEN_PROMISED_PARADISE.filter((c) => {
+      if (bookmarksOnly && !bookmarkedIds.includes(c.id)) return false;
+      if (!normalizedQuery) return true;
+      const hay = normalizeArabic(
+        `${c.name} ${c.title} ${c.lineage} ${c.summary} ${c.virtues.join(' ')} ${c.paragraphs.join(' ')}`
+      );
+      return hay.includes(normalizedQuery);
+    });
+  }, [bookmarksOnly, bookmarkedIds, normalizedQuery]);
+
+  const filteredMothers = useMemo(() => {
+    return MOTHERS_OF_BELIEVERS.filter((m) => {
+      if (bookmarksOnly && !bookmarkedIds.includes(m.id)) return false;
+      if (!normalizedQuery) return true;
+      const hay = normalizeArabic(
+        `${m.name} ${m.title} ${m.lineage} ${m.wisdomOfMarriage} ${m.summary} ${m.paragraphs.join(' ')}`
+      );
+      return hay.includes(normalizedQuery);
+    });
+  }, [bookmarksOnly, bookmarkedIds, normalizedQuery]);
+
+  const filteredFiqh = useMemo(() => {
+    return FIQH_EDUCATIONAL_LESSONS.filter((f) => {
+      if (fiqhCategory !== 'all' && f.category !== fiqhCategory) return false;
+      if (bookmarksOnly && !bookmarkedIds.includes(f.id)) return false;
+      if (!normalizedQuery) return true;
+      const hay = normalizeArabic(
+        `${f.title} ${f.subtitle} ${f.categoryLabel} ${f.rulingSummary} ${f.summary} ${f.paragraphs.join(' ')}`
+      );
+      return hay.includes(normalizedQuery);
+    });
+  }, [fiqhCategory, bookmarksOnly, bookmarkedIds, normalizedQuery]);
+
   const quizQuestions = useMemo(() => {
-    if (quizCategory === 'all') return ENCYCLOPEDIA_QUIZ;
-    return ENCYCLOPEDIA_QUIZ.filter((q) => q.category === quizCategory);
+    if (quizCategory === 'all') return ALL_QUIZ_QUESTIONS;
+    return ALL_QUIZ_QUESTIONS.filter((q) => q.category === quizCategory);
   }, [quizCategory]);
 
   const handleSelectTab = (tab: SeerahSubTab) => {
@@ -307,8 +369,11 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
     setMobileReaderOpen(false);
     if (tab === 'seerah') setSelectedId(filteredSeerah[0]?.id || SEERAH_CHAPTERS[0].id);
     if (tab === 'prophets') setSelectedId(filteredProphets[0]?.id || PROPHETS_DATA[0].id);
+    if (tab === 'promised') setSelectedId(filteredPromised[0]?.id || TEN_PROMISED_PARADISE[0].id);
+    if (tab === 'mothers') setSelectedId(filteredMothers[0]?.id || MOTHERS_OF_BELIEVERS[0].id);
     if (tab === 'righteous') setSelectedId(filteredRighteous[0]?.id || RIGHTEOUS_DATA[0].id);
     if (tab === 'battles') setSelectedId(filteredBattles[0]?.id || SEERAH_BATTLES[0].id);
+    if (tab === 'fiqh') setSelectedId(filteredFiqh[0]?.id || FIQH_EDUCATIONAL_LESSONS[0].id);
   };
 
   const openItem = (id: string) => {
@@ -447,6 +512,24 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
     filteredBattles[0] ||
     SEERAH_BATTLES[0];
 
+  const activePromised =
+    filteredPromised.find((c) => c.id === selectedId) ||
+    TEN_PROMISED_PARADISE.find((c) => c.id === selectedId) ||
+    filteredPromised[0] ||
+    TEN_PROMISED_PARADISE[0];
+
+  const activeMother =
+    filteredMothers.find((m) => m.id === selectedId) ||
+    MOTHERS_OF_BELIEVERS.find((m) => m.id === selectedId) ||
+    filteredMothers[0] ||
+    MOTHERS_OF_BELIEVERS[0];
+
+  const activeFiqh =
+    filteredFiqh.find((f) => f.id === selectedId) ||
+    FIQH_EDUCATIONAL_LESSONS.find((f) => f.id === selectedId) ||
+    filteredFiqh[0] ||
+    FIQH_EDUCATIONAL_LESSONS[0];
+
   const handleQuizAnswer = (idx: number) => {
     if (selectedOption !== null) return;
     setSelectedOption(idx);
@@ -485,10 +568,13 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
   const tabItems: { id: SeerahSubTab; label: string; count?: string; icon: React.ComponentType<{ className?: string }> }[] = [
     { id: 'seerah', label: 'السيرة النبوية', count: `${SEERAH_CHAPTERS.length}`, icon: History },
     { id: 'prophets', label: 'الأنبياء الـ25', count: `${PROPHETS_DATA.length}`, icon: ScrollText },
-    { id: 'righteous', label: 'الصالحون والصحابة', count: `${RIGHTEOUS_DATA.length}`, icon: Heart },
-    { id: 'battles', label: 'الغزوات والمحطات', count: `${SEERAH_BATTLES.length}`, icon: Swords },
-    { id: 'shamail', label: 'الشمائل وأهل البيت', count: `${SHAMAIL_ENTRIES.length}`, icon: Sparkles },
-    { id: 'quiz', label: 'اختبر معلوماتك', count: `${ENCYCLOPEDIA_QUIZ.length}`, icon: Award },
+    { id: 'promised', label: 'المبشرون بالجنة', count: `${TEN_PROMISED_PARADISE.length}`, icon: Crown },
+    { id: 'mothers', label: 'أمهات المؤمنين', count: `${MOTHERS_OF_BELIEVERS.length}`, icon: Heart },
+    { id: 'righteous', label: 'الصالحون والصحابة', count: `${RIGHTEOUS_DATA.length}`, icon: Sparkles },
+    { id: 'battles', label: 'الغزوات', count: `${SEERAH_BATTLES.length}`, icon: Swords },
+    { id: 'fiqh', label: 'دروس تعليمية وفقهية', count: `${FIQH_EDUCATIONAL_LESSONS.length}`, icon: GraduationCap },
+    { id: 'shamail', label: 'الشمائل والمعجزات', count: `${SHAMAIL_ENTRIES.length}`, icon: BookOpen },
+    { id: 'quiz', label: 'اختبر معلوماتك', count: `${ALL_QUIZ_QUESTIONS.length}`, icon: Award },
   ];
 
   const renderReaderToolbar = (
@@ -725,7 +811,7 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
               سفرٌ موثق يجمع سيرة خاتم الأنبياء ﷺ كاملةً من عام الفيل إلى الرفيق الأعلى، وقصص الأنبياء الخمسة والعشرين في القرآن الكريم، وسير الصالحين والصحابة الكرام مع ربط مباشر بآيات المصحف الشريف.
             </p>
             <p className="mt-4 text-xs text-[#DFCFA8] tabular-nums">
-              {SEERAH_CHAPTERS.length} فصلاً في السيرة · {PROPHETS_DATA.length} نبياً ورسولاً · {SEERAH_BATTLES.length} غزوات ومحطات · {RIGHTEOUS_DATA.length} قصة للصالحين والصحابة · {ENCYCLOPEDIA_QUIZ.length} سؤالاً تفاعلياً
+              {SEERAH_CHAPTERS.length} فصلاً في السيرة · {PROPHETS_DATA.length} نبياً · {TEN_PROMISED_PARADISE.length} مبشرين بالجنة · {MOTHERS_OF_BELIEVERS.length} من أمهات المؤمنين · {FIQH_EDUCATIONAL_LESSONS.length} درساً فقهياً وتعليمياً · {ALL_QUIZ_QUESTIONS.length} سؤالاً تفاعلياً
             </p>
           </div>
 
@@ -848,6 +934,22 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
                   }`}
                 >
                   {RIGHTEOUS_GROUP_LABELS[grp]}
+                </button>
+              ))}
+
+            {subTab === 'fiqh' &&
+              (Object.keys(FIQH_CATEGORY_LABELS) as ('all' | FiqhCategory)[]).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setFiqhCategory(cat)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer border transition-colors ${
+                    fiqhCategory === cat
+                      ? 'bg-[#0F4C3C] text-white border-[#0F4C3C] dark:bg-[#E8C97A] dark:text-[#10261F] dark:border-[#E8C97A]'
+                      : 'bg-white dark:bg-white/[0.04] text-stone-700 dark:text-stone-300 border-stone-200 dark:border-white/10 hover:border-emerald-700/40'
+                  }`}
+                >
+                  {FIQH_CATEGORY_LABELS[cat]}
                 </button>
               ))}
 
@@ -1482,7 +1584,467 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
         </div>
       )}
 
-      {/* 5. SHAMAIL, AHL AL-BAYT & MIRACLES */}
+      {/* 5A. TEN PROMISED PARADISE SECTION */}
+      {subTab === 'promised' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <aside className={`lg:col-span-4 space-y-2 ${mobileReaderOpen ? 'hidden lg:block' : 'block'}`}>
+            <div className="flex items-center justify-between px-1 pb-2 border-b border-stone-200 dark:border-white/10">
+              <span className="text-xs font-semibold text-stone-500 dark:text-stone-400">
+                العشرة المبشرون بالجنة ({filteredPromised.length})
+              </span>
+              <span className="text-[11px] text-stone-400">حديث الترمذي الصحيح</span>
+            </div>
+            <div className="space-y-1.5 max-h-[680px] overflow-y-auto pl-1">
+              {filteredPromised.length === 0 ? (
+                <p className="text-sm text-stone-500 py-8 text-center">لا توجد نتائج مطابقة.</p>
+              ) : (
+                filteredPromised.map((c) => {
+                  const active = activePromised.id === c.id;
+                  const done = readIds.includes(c.id);
+                  const saved = bookmarkedIds.includes(c.id);
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => openItem(c.id)}
+                      className={`w-full text-right rounded-2xl p-3.5 transition-colors cursor-pointer border ${
+                        active
+                          ? 'bg-[#0F4C3C]/[0.07] dark:bg-[#E8C97A]/[0.1] border-[#0F4C3C]/35 dark:border-[#E8C97A]/40'
+                          : 'bg-white dark:bg-white/[0.03] border-stone-200/80 dark:border-white/10 hover:border-stone-300 dark:hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#8A6216] dark:text-[#E8C97A] tabular-nums">
+                          {String(c.order).padStart(2, '0')} / 10
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {saved && <Bookmark className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />}
+                          {done && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
+                        </div>
+                      </div>
+                      <h3 className="mt-1 font-amiri text-xl font-bold text-stone-900 dark:text-stone-100 leading-snug">
+                        {c.name}
+                      </h3>
+                      <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1 mt-0.5">{c.title}</p>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          <article className={`lg:col-span-8 rounded-3xl bg-[#FCFBF8] dark:bg-[#0D1A16] border border-[#E2DACB] dark:border-white/10 p-6 sm:p-9 ${!mobileReaderOpen ? 'hidden lg:block' : 'block'}`}>
+            <button
+              type="button"
+              onClick={() => setMobileReaderOpen(false)}
+              className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F4C3C] dark:text-[#E8C97A] mb-4 cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4" />
+              العودة إلى قائمة العشرة المبشرين بالجنة
+            </button>
+
+            <p className="text-xs font-semibold text-[#8A6216] dark:text-[#E8C97A] tabular-nums mb-2">
+              {String(activePromised.order).padStart(2, '0')} / 10 · العشرة المبشرون بالجنة
+            </p>
+            <h2 className="font-amiri text-3xl sm:text-4xl font-bold text-[#0E3329] dark:text-[#FAF6EC] leading-[1.28]">
+              {activePromised.name}
+            </h2>
+            <p className="mt-1.5 text-base text-stone-600 dark:text-stone-300">{activePromised.title}</p>
+
+            <dl className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 py-3.5 border-y border-stone-200/80 dark:border-white/10 text-xs">
+              <div>
+                <dt className="text-stone-400 dark:text-stone-500">النسب الكامل</dt>
+                <dd className="text-stone-800 dark:text-stone-200 font-medium mt-0.5">{activePromised.lineage}</dd>
+              </div>
+              <div>
+                <dt className="text-stone-400 dark:text-stone-500">الحياة والوفاة</dt>
+                <dd className="text-stone-800 dark:text-stone-200 font-medium mt-0.5 tabular-nums">{activePromised.lifeSpan}</dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-stone-400 dark:text-stone-500">قصة الإسلام والسابقة</dt>
+                <dd className="text-stone-800 dark:text-stone-200 font-medium mt-0.5">{activePromised.conversionStory}</dd>
+              </div>
+            </dl>
+
+            <div className="mt-6">
+              {renderReaderToolbar(
+                activePromised.id,
+                activePromised.name,
+                activePromised.title,
+                `${activePromised.lineage} · ${activePromised.lifeSpan}`,
+                activePromised.paragraphs,
+                'المناقب والفضائل الثابتة',
+                activePromised.virtues,
+                activePromised.lessons,
+                activePromised.sources,
+                activePromised.quranRefs
+              )}
+            </div>
+
+            <blockquote className="my-6 py-5 border-y border-[#E2D9C6] dark:border-white/15 text-center font-amiri text-2xl sm:text-[26px] leading-[1.8] text-[#0E3329] dark:text-[#F2D384]">
+              « {activePromised.keyQuote} »
+            </blockquote>
+
+            <div className="space-y-5 max-w-3xl text-stone-800 dark:text-stone-200" style={{ fontSize: `${fontScale}px`, lineHeight: 2.05 }}>
+              {activePromised.paragraphs.map((para, idx) => (
+                <p key={idx} className="leading-[2.05]">
+                  {para}
+                </p>
+              ))}
+            </div>
+
+            {renderQuranRefs(activePromised.quranRefs)}
+
+            <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-stone-200/80 dark:border-white/10">
+              <div>
+                <h3 className="font-amiri text-xl font-bold text-[#0F3D31] dark:text-[#E8C97A] mb-3">
+                  الفضائل والمناقب الثابتة
+                </h3>
+                <ul className="space-y-2.5 text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                  {activePromised.virtues.map((v, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-[#9B6B16] dark:text-[#E8C97A] mt-1">◆</span>
+                      <span>{v}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h3 className="font-amiri text-xl font-bold text-[#0F3D31] dark:text-[#E8C97A] mb-3">
+                  أبرز الأدوار والمواقف
+                </h3>
+                <ul className="space-y-2.5 text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                  {activePromised.keyRoles.map((r, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-emerald-700 dark:text-emerald-400 mt-1">✦</span>
+                      <span>{r}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <div className="mt-6 pt-5 border-t border-stone-200/70 dark:border-white/10">
+              <h3 className="font-amiri text-xl font-bold text-[#0F3D31] dark:text-[#E8C97A] mb-3">
+                الدروس العملية والتربوية
+              </h3>
+              <ul className="space-y-2 text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                {activePromised.lessons.map((l, i) => (
+                  <li key={i} className="flex items-start gap-2">
+                    <span className="text-teal-700 dark:text-teal-400 mt-0.5">•</span>
+                    <span>{l}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-4 text-xs text-stone-500 dark:text-stone-400">
+                المصادر: {activePromised.sources.join(' · ')}
+              </p>
+            </div>
+
+            {renderPrevNext(
+              TEN_PROMISED_PARADISE.map((c) => ({ id: c.id, label: c.name })),
+              activePromised.id
+            )}
+          </article>
+        </div>
+      )}
+
+      {/* 5B. MOTHERS OF THE BELIEVERS SECTION */}
+      {subTab === 'mothers' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <aside className={`lg:col-span-4 space-y-2 ${mobileReaderOpen ? 'hidden lg:block' : 'block'}`}>
+            <div className="flex items-center justify-between px-1 pb-2 border-b border-stone-200 dark:border-white/10">
+              <span className="text-xs font-semibold text-stone-500 dark:text-stone-400">
+                أمهات المؤمنين ({filteredMothers.length})
+              </span>
+              <span className="text-[11px] text-stone-400">رضي الله عنهن</span>
+            </div>
+            <div className="space-y-1.5 max-h-[680px] overflow-y-auto pl-1">
+              {filteredMothers.length === 0 ? (
+                <p className="text-sm text-stone-500 py-8 text-center">لا توجد نتائج مطابقة.</p>
+              ) : (
+                filteredMothers.map((m) => {
+                  const active = activeMother.id === m.id;
+                  const done = readIds.includes(m.id);
+                  const saved = bookmarkedIds.includes(m.id);
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => openItem(m.id)}
+                      className={`w-full text-right rounded-2xl p-3.5 transition-colors cursor-pointer border ${
+                        active
+                          ? 'bg-[#0F4C3C]/[0.07] dark:bg-[#E8C97A]/[0.1] border-[#0F4C3C]/35 dark:border-[#E8C97A]/40'
+                          : 'bg-white dark:bg-white/[0.03] border-stone-200/80 dark:border-white/10 hover:border-stone-300 dark:hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold text-[#8A6216] dark:text-[#E8C97A] tabular-nums">
+                          {String(m.order).padStart(2, '0')} · {m.marriageYear}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {saved && <Bookmark className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />}
+                          {done && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
+                        </div>
+                      </div>
+                      <h3 className="mt-1 font-amiri text-xl font-bold text-stone-900 dark:text-stone-100 leading-snug">
+                        {m.name}
+                      </h3>
+                      <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1 mt-0.5">{m.title}</p>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          <article className={`lg:col-span-8 rounded-3xl bg-[#FCFBF8] dark:bg-[#0D1A16] border border-[#E2DACB] dark:border-white/10 p-6 sm:p-9 ${!mobileReaderOpen ? 'hidden lg:block' : 'block'}`}>
+            <button
+              type="button"
+              onClick={() => setMobileReaderOpen(false)}
+              className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F4C3C] dark:text-[#E8C97A] mb-4 cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4" />
+              العودة إلى قائمة أمهات المؤمنين
+            </button>
+
+            <p className="text-xs font-semibold text-[#8A6216] dark:text-[#E8C97A] tabular-nums mb-2">
+              {String(activeMother.order).padStart(2, '0')} / {MOTHERS_OF_BELIEVERS.length} · أمهات المؤمنين وأهل البيت
+            </p>
+            <h2 className="font-amiri text-3xl sm:text-4xl font-bold text-[#0E3329] dark:text-[#FAF6EC] leading-[1.28]">
+              {activeMother.name}
+            </h2>
+            <p className="mt-1.5 text-base text-stone-600 dark:text-stone-300">{activeMother.title}</p>
+
+            <dl className="mt-5 grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2.5 py-3.5 border-y border-stone-200/80 dark:border-white/10 text-xs">
+              <div>
+                <dt className="text-stone-400 dark:text-stone-500">النسب الكريم</dt>
+                <dd className="text-stone-800 dark:text-stone-200 font-medium mt-0.5">{activeMother.lineage}</dd>
+              </div>
+              <div>
+                <dt className="text-stone-400 dark:text-stone-500">الزواج والوفاة</dt>
+                <dd className="text-stone-800 dark:text-stone-200 font-medium mt-0.5 tabular-nums">
+                  {activeMother.marriageYear} · توفيت {activeMother.deathYear}
+                </dd>
+              </div>
+              <div className="sm:col-span-2">
+                <dt className="text-stone-400 dark:text-stone-500">الحكمة التربوية والاجتماعية من الزواج المبارك</dt>
+                <dd className="text-stone-800 dark:text-stone-200 font-medium mt-0.5 leading-relaxed">
+                  {activeMother.wisdomOfMarriage}
+                </dd>
+              </div>
+            </dl>
+
+            <div className="mt-6">
+              {renderReaderToolbar(
+                activeMother.id,
+                activeMother.name,
+                activeMother.title,
+                `${activeMother.lineage} · ${activeMother.marriageYear}`,
+                activeMother.paragraphs,
+                'الفضائل والأثر العلمي',
+                activeMother.virtuesAndKnowledge,
+                activeMother.lessons,
+                activeMother.sources,
+                activeMother.quranRefs
+              )}
+            </div>
+
+            <div className="space-y-5 max-w-3xl text-stone-800 dark:text-stone-200" style={{ fontSize: `${fontScale}px`, lineHeight: 2.05 }}>
+              {activeMother.paragraphs.map((para, idx) => (
+                <p key={idx} className="leading-[2.05]">
+                  {para}
+                </p>
+              ))}
+            </div>
+
+            {renderQuranRefs(activeMother.quranRefs)}
+
+            <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-stone-200/80 dark:border-white/10">
+              <div>
+                <h3 className="font-amiri text-xl font-bold text-[#0F3D31] dark:text-[#E8C97A] mb-3">
+                  الفضائل والمكانة العلمية
+                </h3>
+                <ul className="space-y-2.5 text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                  {activeMother.virtuesAndKnowledge.map((v, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-[#9B6B16] dark:text-[#E8C97A] mt-1">◆</span>
+                      <span>{v}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h3 className="font-amiri text-xl font-bold text-[#0F3D31] dark:text-[#E8C97A] mb-3">
+                  الدروس التربوية والفقهية
+                </h3>
+                <ul className="space-y-2.5 text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                  {activeMother.lessons.map((l, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-emerald-700 dark:text-emerald-400 mt-1">✦</span>
+                      <span>{l}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <p className="mt-6 pt-4 border-t border-stone-200/70 dark:border-white/10 text-xs text-stone-500 dark:text-stone-400">
+              المصادر: {activeMother.sources.join(' · ')}
+            </p>
+
+            {renderPrevNext(
+              MOTHERS_OF_BELIEVERS.map((m) => ({ id: m.id, label: m.name })),
+              activeMother.id
+            )}
+          </article>
+        </div>
+      )}
+
+      {/* 5C. EDUCATIONAL & FIQH LESSONS SECTION */}
+      {subTab === 'fiqh' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <aside className={`lg:col-span-4 space-y-2 ${mobileReaderOpen ? 'hidden lg:block' : 'block'}`}>
+            <div className="flex items-center justify-between px-1 pb-2 border-b border-stone-200 dark:border-white/10">
+              <span className="text-xs font-semibold text-stone-500 dark:text-stone-400">
+                فهرس الدروس التعليمية والفقهية ({filteredFiqh.length})
+              </span>
+              <span className="text-[11px] text-stone-400">ميسّر وموثّق</span>
+            </div>
+            <div className="space-y-1.5 max-h-[680px] overflow-y-auto pl-1">
+              {filteredFiqh.length === 0 ? (
+                <p className="text-sm text-stone-500 py-8 text-center">لا توجد دروس مطابقة لبحثك.</p>
+              ) : (
+                filteredFiqh.map((f) => {
+                  const active = activeFiqh.id === f.id;
+                  const done = readIds.includes(f.id);
+                  const saved = bookmarkedIds.includes(f.id);
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => openItem(f.id)}
+                      className={`w-full text-right rounded-2xl p-3.5 transition-colors cursor-pointer border ${
+                        active
+                          ? 'bg-[#0F4C3C]/[0.07] dark:bg-[#E8C97A]/[0.1] border-[#0F4C3C]/35 dark:border-[#E8C97A]/40'
+                          : 'bg-white dark:bg-white/[0.03] border-stone-200/80 dark:border-white/10 hover:border-stone-300 dark:hover:border-white/20'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] text-[#8A6216] dark:text-[#E8C97A] font-semibold">
+                          {f.categoryLabel}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {saved && <Bookmark className="w-3.5 h-3.5 text-amber-500 fill-amber-500" />}
+                          {done && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />}
+                        </div>
+                      </div>
+                      <h3 className="mt-1 font-amiri text-xl font-bold text-stone-900 dark:text-stone-100 leading-snug">
+                        {f.title}
+                      </h3>
+                      <p className="text-xs text-stone-500 dark:text-stone-400 line-clamp-1 mt-0.5">{f.subtitle}</p>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </aside>
+
+          <article className={`lg:col-span-8 rounded-3xl bg-[#FCFBF8] dark:bg-[#0D1A16] border border-[#E2DACB] dark:border-white/10 p-6 sm:p-9 ${!mobileReaderOpen ? 'hidden lg:block' : 'block'}`}>
+            <button
+              type="button"
+              onClick={() => setMobileReaderOpen(false)}
+              className="lg:hidden inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F4C3C] dark:text-[#E8C97A] mb-4 cursor-pointer"
+            >
+              <ArrowRight className="w-4 h-4" />
+              العودة إلى الدروس الفقهية
+            </button>
+
+            <p className="text-xs font-semibold text-[#8A6216] dark:text-[#E8C97A] tabular-nums mb-2">
+              الدرس {String(activeFiqh.order).padStart(2, '0')} · {activeFiqh.categoryLabel}
+            </p>
+            <h2 className="font-amiri text-3xl sm:text-4xl font-bold text-[#0E3329] dark:text-[#FAF6EC] leading-[1.28]">
+              {activeFiqh.title}
+            </h2>
+            <p className="mt-1.5 text-base text-stone-600 dark:text-stone-300">{activeFiqh.subtitle}</p>
+
+            {/* Clear Fiqh Principle Summary */}
+            <div className="mt-5 rounded-2xl bg-[#F4F0E6] dark:bg-white/[0.04] border border-[#E2D8C1] dark:border-white/10 p-4 sm:p-5">
+              <p className="text-xs font-bold text-[#0F4C3C] dark:text-[#E8C97A] mb-1">
+                الخلاصة الفقهية الميسّرة
+              </p>
+              <p className="text-sm sm:text-base text-stone-800 dark:text-stone-200 leading-relaxed font-medium">
+                {activeFiqh.rulingSummary}
+              </p>
+            </div>
+
+            <div className="mt-6">
+              {renderReaderToolbar(
+                activeFiqh.id,
+                activeFiqh.title,
+                activeFiqh.subtitle,
+                `${activeFiqh.categoryLabel} · خلاصة فقهية ميسرة`,
+                activeFiqh.paragraphs,
+                'خطوات التطبيق العملي',
+                activeFiqh.practicalSteps,
+                activeFiqh.commonMistakes,
+                activeFiqh.sources,
+                activeFiqh.quranRefs
+              )}
+            </div>
+
+            <div className="space-y-5 max-w-3xl text-stone-800 dark:text-stone-200" style={{ fontSize: `${fontScale}px`, lineHeight: 2.05 }}>
+              {activeFiqh.paragraphs.map((para, idx) => (
+                <p key={idx} className="leading-[2.05]">
+                  {para}
+                </p>
+              ))}
+            </div>
+
+            {renderQuranRefs(activeFiqh.quranRefs)}
+
+            <div className="mt-8 grid grid-cols-1 md:grid-cols-2 gap-6 pt-6 border-t border-stone-200/80 dark:border-white/10">
+              <div>
+                <h3 className="font-amiri text-xl font-bold text-[#0F3D31] dark:text-[#E8C97A] mb-3">
+                  خطوات التطبيق العملي
+                </h3>
+                <ul className="space-y-2.5 text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                  {activeFiqh.practicalSteps.map((s, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-emerald-700 dark:text-emerald-400 mt-1">✦</span>
+                      <span>{s}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+              <div>
+                <h3 className="font-amiri text-xl font-bold text-[#8A3B1E] dark:text-[#F0AE89] mb-3">
+                  أخطاء شائعة يُنبَّه عليها
+                </h3>
+                <ul className="space-y-2.5 text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
+                  {activeFiqh.commonMistakes.map((m, i) => (
+                    <li key={i} className="flex items-start gap-2">
+                      <span className="text-amber-700 dark:text-amber-400 mt-1">◆</span>
+                      <span>{m}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            <p className="mt-6 pt-4 border-t border-stone-200/70 dark:border-white/10 text-xs text-stone-500 dark:text-stone-400">
+              المصادر: {activeFiqh.sources.join(' · ')}
+            </p>
+
+            {renderPrevNext(
+              FIQH_EDUCATIONAL_LESSONS.map((f) => ({ id: f.id, label: f.title })),
+              activeFiqh.id
+            )}
+          </article>
+        </div>
+      )}
+
+      {/* 6. SHAMAIL, AHL AL-BAYT & MIRACLES */}
       {subTab === 'shamail' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           {filteredShamail.map((item) => (
@@ -1515,7 +2077,7 @@ export const SeerahProphetsView: React.FC<SeerahProphetsViewProps> = ({
         </div>
       )}
 
-      {/* 6. INTERACTIVE QUIZ */}
+      {/* 7. INTERACTIVE QUIZ */}
       {subTab === 'quiz' && (
         <section className="max-w-3xl mx-auto rounded-3xl bg-[#FCFBF8] dark:bg-[#0D1A16] border border-[#E2DACB] dark:border-white/10 p-6 sm:p-9 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-stone-200/80 dark:border-white/10">

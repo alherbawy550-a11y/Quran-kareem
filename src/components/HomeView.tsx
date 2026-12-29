@@ -362,16 +362,30 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onO
                 السيرة النبوية الكاملة وقصص الأنبياء والصالحين
               </h2>
               <p className="mt-2 text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
-                سيرة النبي ﷺ كاملةً من عام الفيل إلى الرفيق الأعلى مع الغزوات والشمائل وأهل البيت، وقصص جميع الأنبياء الـ25 في القرآن الكريم، و19 قصة من قصص الصالحين والصحابة — مع قراءة صوتية وطباعة وربط مباشر بآيات المصحف واختبار تفاعلي.
+                سيرة النبي ﷺ كاملةً، وقصص الأنبياء الـ25، والعشرة المبشرين بالجنة، وأمهات المؤمنين، و19 قصة للصالحين والصحابة، و12 درساً تعليمياً وفقهياً ميسراً — مع القراءة الصوتية والطباعة والربط بآيات المصحف واختبار من 21 سؤالاً.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               <button
                 type="button"
-                onClick={() => (onOpenSeerah ? onOpenSeerah('battles') : onNavigate('seerah'))}
+                onClick={() => (onOpenSeerah ? onOpenSeerah('promised') : onNavigate('seerah'))}
                 className="px-3.5 py-2 rounded-xl border border-[#D8CBB0] dark:border-white/15 bg-white dark:bg-white/[0.04] text-xs font-semibold text-stone-800 dark:text-stone-100 hover:border-[#0F4C3C] whitespace-nowrap shrink-0 cursor-pointer"
               >
-                الغزوات الكبرى (9)
+                المبشرون بالجنة (10)
+              </button>
+              <button
+                type="button"
+                onClick={() => (onOpenSeerah ? onOpenSeerah('mothers') : onNavigate('seerah'))}
+                className="px-3.5 py-2 rounded-xl border border-[#D8CBB0] dark:border-white/15 bg-white dark:bg-white/[0.04] text-xs font-semibold text-stone-800 dark:text-stone-100 hover:border-[#0F4C3C] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                أمهات المؤمنين (12)
+              </button>
+              <button
+                type="button"
+                onClick={() => (onOpenSeerah ? onOpenSeerah('fiqh') : onNavigate('seerah'))}
+                className="px-3.5 py-2 rounded-xl border border-[#D8CBB0] dark:border-white/15 bg-white dark:bg-white/[0.04] text-xs font-semibold text-stone-800 dark:text-stone-100 hover:border-[#0F4C3C] whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                دروس فقهية وتعليمية (12)
               </button>
               <button
                 type="button"
