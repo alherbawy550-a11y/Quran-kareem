@@ -3,42 +3,73 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpenText,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Copy,
+  Headphones,
   Loader2,
   Maximize2,
   Minimize2,
   Minus,
   Play,
   Plus,
+  ScrollText,
   Search,
+  Sparkles,
   X,
 } from 'lucide-react';
 import {
   JUZ_START_PAGES,
   cleanSurahName,
   fetchMushafPage,
+  fetchSurahByRiwayah,
   fetchSurahList,
-  fetchSurahWithTafsir,
+  getRecitersByRiwayah,
   searchQuranAyahs,
   stripLeadingBismillah,
 } from '../lib/quranApi';
-import { MushafPage, QuranSearchResult, SurahDetail, SurahSummary } from '../types/app';
+import {
+  AUDIO_ONLY_RIWAYAT,
+  MUSHAF_RIWAYAT,
+  getRiwayahById,
+} from '../data/riwayatData';
+import { MushafPage, QuranSearchResult, RiwayahId, SurahDetail, SurahSummary } from '../types/app';
 import { useAuth } from '../contexts/AuthContext';
 import { useAudio } from '../contexts/AudioContext';
+
+const MUSHAF_RIWAYAH_KEY = 'mishkat_mushaf_riwayah_v1';
 
 interface MushafViewProps {
   initialSurahNumber: number;
   initialAyahNumber?: number | null;
+  initialRiwayahId?: RiwayahId;
+  onOpenRiwayahRecitations?: (riwayahId: RiwayahId | 'all') => void;
 }
 
 export const MushafView: React.FC<MushafViewProps> = ({
   initialSurahNumber,
   initialAyahNumber = null,
+  initialRiwayahId,
+  onOpenRiwayahRecitations,
 }) => {
   const { user, profile, bookmarks, toggleBookmark, updateProfileFields } = useAuth();
-  const { playSurah } = useAudio();
+  const { playSurah, setSelectedReciter } = useAudio();
+
+  const [selectedRiwayah, setSelectedRiwayah] = useState<RiwayahId>(() => {
+    if (initialRiwayahId && getRiwayahById(initialRiwayahId).mushafEditionId) {
+      return initialRiwayahId;
+    }
+    try {
+      const saved = localStorage.getItem(MUSHAF_RIWAYAH_KEY) as RiwayahId | null;
+      if (saved && getRiwayahById(saved).mushafEditionId) return saved;
+    } catch {
+      // ignore storage errors
+    }
+    return 'hafs';
+  });
+  const [showRiwayahGuide, setShowRiwayahGuide] = useState(false);
 
   const [viewMode, setViewMode] = useState<'surah' | 'page'>('surah');
   const [focusMode, setFocusMode] = useState(false);
@@ -71,6 +102,36 @@ export const MushafView: React.FC<MushafViewProps> = ({
   }, [initialSurahNumber, initialAyahNumber]);
 
   useEffect(() => {
+    if (initialRiwayahId && getRiwayahById(initialRiwayahId).mushafEditionId) {
+      setSelectedRiwayah(initialRiwayahId);
+      setViewMode('surah');
+      try {
+        localStorage.setItem(MUSHAF_RIWAYAH_KEY, initialRiwayahId);
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [initialRiwayahId]);
+
+  const activeRiwayahDef = getRiwayahById(selectedRiwayah);
+  const matchingReciters = useMemo(() => getRecitersByRiwayah(selectedRiwayah), [selectedRiwayah]);
+  const primaryReciter = matchingReciters[0];
+
+  const handleChangeRiwayah = (nextId: RiwayahId) => {
+    setSelectedRiwayah(nextId);
+    setViewMode('surah');
+    try {
+      localStorage.setItem(MUSHAF_RIWAYAH_KEY, nextId);
+    } catch {
+      // ignore storage errors
+    }
+    const def = getRiwayahById(nextId);
+    const rec = getRecitersByRiwayah(nextId)[0];
+    if (rec) setSelectedReciter(rec);
+    showNotice(`تم التحويل إلى مصحف برواية ${def.name}`);
+  };
+
+  useEffect(() => {
     let active = true;
     fetchSurahList()
       .then((list) => {
@@ -91,7 +152,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
     setError(null);
     setActiveTafsirAyah(null);
 
-    fetchSurahWithTafsir(selectedSurahNum)
+    fetchSurahByRiwayah(selectedSurahNum, selectedRiwayah)
       .then((detail) => {
         if (!active) return;
         setSurahDetail(detail);
@@ -112,7 +173,7 @@ export const MushafView: React.FC<MushafViewProps> = ({
     return () => {
       active = false;
     };
-  }, [selectedSurahNum, viewMode]);
+  }, [selectedSurahNum, viewMode, selectedRiwayah]);
 
   useEffect(() => {
     if (!loading && highlightAyahNum && viewMode === 'surah') {
@@ -229,13 +290,13 @@ export const MushafView: React.FC<MushafViewProps> = ({
   return (
     <div className="max-w-7xl mx-auto px-5 sm:px-8 py-8 sm:py-10 pb-28">
       {/* Header & Controls */}
-      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[#E5DFD3] dark:border-[#28362F] pb-6 mb-8">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 border-b border-[#E5DFD3] dark:border-[#243B38] pb-6 mb-5">
         <div>
-          <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-1">
-            بالرسم العثماني والتفسير الميسر
+          <p className={`text-xs font-semibold mb-1 ${activeRiwayahDef.accent.text}`}>
+            برواية {activeRiwayahDef.name} · {activeRiwayahDef.dabtSystem}
           </p>
-          <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#1B1E1C] dark:text-[#F2EFE9]">
-            المصحف الشريف
+          <h1 className="font-serif-ar text-3xl sm:text-4xl font-bold text-[#14221E] dark:text-[#F5F2EA]">
+            المصحف الشريف متعدد الروايات
           </h1>
         </div>
 
@@ -244,32 +305,38 @@ export const MushafView: React.FC<MushafViewProps> = ({
           <button
             type="button"
             onClick={() => setShowVerseSearch(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-xs font-medium text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] whitespace-nowrap"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-[#D8D0C1] dark:border-[#27403D] text-xs font-medium text-[#14221E] dark:text-[#F5F2EA] hover:bg-[#F3EFE6] dark:hover:bg-[#172928] whitespace-nowrap"
           >
-            <Search className="w-3.5 h-3.5 text-[#144535] dark:text-[#C9A45C]" />
+            <Search className="w-3.5 h-3.5 text-[#0B6B4F] dark:text-[#E5B84B]" />
             بحث في الآيات
           </button>
 
           {/* View mode switch */}
-          <div className="inline-flex items-center p-1 rounded-lg bg-[#F3EFE6] dark:bg-[#1C2722]">
+          <div className="inline-flex items-center p-1 rounded-xl bg-[#EFE9DA] dark:bg-[#142322]">
             <button
               type="button"
               onClick={() => setViewMode('surah')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                 viewMode === 'surah'
-                  ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
-                  : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                  ? 'bg-white dark:bg-[#0B6B4F] text-[#14221E] dark:text-white shadow-sm'
+                  : 'text-[#50605B] dark:text-[#A9B9B4]'
               }`}
             >
-              السور
+              السور (114)
             </button>
             <button
               type="button"
-              onClick={() => setViewMode('page')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
+              onClick={() => {
+                if (selectedRiwayah !== 'hafs') {
+                  setSelectedRiwayah('hafs');
+                  showNotice('تقسيم الـ604 صفحات خاص بمصحف المدينة (حفص عن عاصم) — تم التحويل إليه.');
+                }
+                setViewMode('page');
+              }}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap ${
                 viewMode === 'page'
-                  ? 'bg-white dark:bg-[#144535] text-[#1B1E1C] dark:text-white shadow-sm'
-                  : 'text-[#5C615B] dark:text-[#A9B1A9]'
+                  ? 'bg-white dark:bg-[#0B6B4F] text-[#14221E] dark:text-white shadow-sm'
+                  : 'text-[#50605B] dark:text-[#A9B9B4]'
               }`}
             >
               الصفحات (604)
@@ -322,6 +389,138 @@ export const MushafView: React.FC<MushafViewProps> = ({
               <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Multi-Riwayah Script Switcher Bar & Collapsible Principles Card */}
+      <div className="mb-7 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs font-semibold text-[#50605B] dark:text-[#A9B9B4] ml-1 inline-flex items-center gap-1.5">
+            <ScrollText className="w-3.5 h-3.5 text-[#C28A1A] dark:text-[#E5B84B]" />
+            اختر الرواية والرسم:
+          </span>
+          {MUSHAF_RIWAYAT.map((rw) => {
+            const active = selectedRiwayah === rw.id;
+            return (
+              <button
+                key={rw.id}
+                type="button"
+                onClick={() => handleChangeRiwayah(rw.id)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-semibold border transition-all whitespace-nowrap ${
+                  active
+                    ? `${rw.accent.activeBg} shadow-sm`
+                    : 'bg-white dark:bg-[#122020] text-[#14221E] dark:text-[#F5F2EA] border-[#E2D9C5] dark:border-[#243B38] hover:border-[#C28A1A]/60'
+                }`}
+              >
+                {rw.shortName}
+              </button>
+            );
+          })}
+          {onOpenRiwayahRecitations && (
+            <button
+              type="button"
+              onClick={() => onOpenRiwayahRecitations('all')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-medium border border-dashed border-[#C28A1A]/50 text-[#8F610C] dark:text-[#E5B84B] hover:bg-[#C28A1A]/10 whitespace-nowrap"
+            >
+              <Headphones className="w-3.5 h-3.5" />
+              +{AUDIO_ONLY_RIWAYAT.length} روايات صوتية أخرى
+            </button>
+          )}
+        </div>
+
+        {/* Collapsible Principles & Dabt Guide Card */}
+        <div className={`rounded-2xl border ${activeRiwayahDef.accent.border} bg-white dark:bg-[#101D1D] overflow-hidden`}>
+          <button
+            type="button"
+            onClick={() => setShowRiwayahGuide((v) => !v)}
+            className={`w-full px-4 sm:px-5 py-3 flex flex-wrap items-center justify-between gap-2 text-right ${activeRiwayahDef.accent.softBg}`}
+          >
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <Sparkles className={`w-4 h-4 shrink-0 ${activeRiwayahDef.accent.text}`} />
+              <span className={`font-bold ${activeRiwayahDef.accent.text}`}>
+                أصول وضبط رواية {activeRiwayahDef.name}
+              </span>
+              <span className="text-[#50605B] dark:text-[#A9B9B4] hidden sm:inline">
+                · {activeRiwayahDef.ayahCountSystem} · {activeRiwayahDef.scriptStyle === 'maghribi' ? 'ضبط مغربي/مدني أصيل' : 'ضبط عثماني مشرقي'}
+              </span>
+            </div>
+            <span className="inline-flex items-center gap-1 text-xs font-medium text-[#50605B] dark:text-[#A9B9B4]">
+              {showRiwayahGuide ? 'إخفاء التفاصيل' : 'عرض القواعد والأمثلة'}
+              {showRiwayahGuide ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+            </span>
+          </button>
+
+          {showRiwayahGuide && (
+            <div className="p-4 sm:p-5 space-y-4 border-t border-[#E5DFD3] dark:border-[#243B38]">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+                <div className="rounded-xl bg-[#FCF8EE] dark:bg-[#142322] p-3 space-y-1">
+                  <div className="font-bold text-[#8F610C] dark:text-[#E5B84B]">الإمام والراوي والانتشار</div>
+                  <p className="text-[#14221E] dark:text-[#F5F2EA] leading-relaxed">
+                    {activeRiwayahDef.imam} — الراوي: {activeRiwayahDef.rawi}.<br />
+                    <span className="text-[#50605B] dark:text-[#A9B9B4]">{activeRiwayahDef.region}</span>
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#FCF8EE] dark:bg-[#142322] p-3 space-y-1">
+                  <div className="font-bold text-[#8F610C] dark:text-[#E5B84B]">الرسم والضبط وعدّ الآي</div>
+                  <p className="text-[#14221E] dark:text-[#F5F2EA] leading-relaxed">
+                    {activeRiwayahDef.mushafEditionNote}<br />
+                    <span className="text-[#50605B] dark:text-[#A9B9B4] tabular-nums">{activeRiwayahDef.ayahCountSystem}</span>
+                  </p>
+                </div>
+                <div className="rounded-xl bg-[#FCF8EE] dark:bg-[#142322] p-3 space-y-1">
+                  <div className="font-bold text-[#8F610C] dark:text-[#E5B84B]">حكم البسملة بين السور</div>
+                  <p className="text-[#14221E] dark:text-[#F5F2EA] leading-relaxed">
+                    {activeRiwayahDef.basmalahRuling}
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+                {activeRiwayahDef.keyRules.map((rule) => (
+                  <div
+                    key={rule.label}
+                    className={`rounded-xl border ${activeRiwayahDef.accent.border} ${activeRiwayahDef.accent.softBg} p-3 space-y-0.5`}
+                  >
+                    <div className={`font-bold ${activeRiwayahDef.accent.text}`}>{rule.label}</div>
+                    <div className="text-[#23332F] dark:text-[#DCE6E3] leading-relaxed">{rule.value}</div>
+                  </div>
+                ))}
+              </div>
+
+              {activeRiwayahDef.differenceExamples.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                  {activeRiwayahDef.differenceExamples.map((ex) => (
+                    <div
+                      key={`${ex.ref}-${ex.current}`}
+                      className="rounded-xl border border-[#E2D9C5] dark:border-[#243B38] bg-[#FCF8EE] dark:bg-[#142322] p-3 space-y-1.5"
+                    >
+                      <div className="text-[11px] font-bold text-[#8F610C] dark:text-[#E5B84B]">{ex.ref}</div>
+                      <div className="flex items-center justify-between gap-2 text-xs font-quran">
+                        <span className="text-[#50605B] dark:text-[#A9B9B4]">حفص: {ex.hafs}</span>
+                        <span className={`font-bold ${activeRiwayahDef.accent.text}`}>{activeRiwayahDef.shortName}: {ex.current}</span>
+                      </div>
+                      <p className="text-[11px] text-[#50605B] dark:text-[#A9B9B4]">{ex.note}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {onOpenRiwayahRecitations && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
+                  <span className="text-[#50605B] dark:text-[#A9B9B4]">
+                    يتوفر {matchingReciters.length} قارئ موثق للاستماع لرواية {activeRiwayahDef.name} كاملة.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onOpenRiwayahRecitations(selectedRiwayah)}
+                    className={`font-semibold ${activeRiwayahDef.accent.text} hover:underline`}
+                  >
+                    استعراض جميع قراء رواية {activeRiwayahDef.shortName} ←
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -460,26 +659,47 @@ export const MushafView: React.FC<MushafViewProps> = ({
             </div>
           ) : viewMode === 'surah' && surahDetail ? (
             <div className="border border-[#E5DFD3] dark:border-[#28362F] rounded-2xl bg-[#FEFDF9] dark:bg-[#17211C] p-6 sm:p-10">
-              <div className="text-center border-b border-[#E5DFD3] dark:border-[#28362F] pb-7 mb-8">
-                <p className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mb-2 tabular-nums">
-                  {surahDetail.revelationType === 'Meccan' ? 'مكية' : 'مدنية'} ·{' '}
-                  {surahDetail.numberOfAyahs} آية · الصفحة {surahDetail.ayahs[0]?.page || 1}
-                </p>
-                <h2 className="font-serif-ar text-4xl font-bold text-[#144535] dark:text-[#F2EFE9] mb-4">
+              <div className="text-center border-b border-[#E5DFD3] dark:border-[#243B38] pb-7 mb-8">
+                <div className="flex flex-wrap items-center justify-center gap-2 text-xs mb-2">
+                  <span className={`px-2.5 py-0.5 rounded-lg font-semibold ${activeRiwayahDef.accent.badgeBg}`}>
+                    رواية {activeRiwayahDef.name}
+                  </span>
+                  <span className="text-[#8F610C] dark:text-[#E5B84B] tabular-nums">
+                    {surahDetail.revelationType === 'Meccan' ? 'مكية' : 'مدنية'} ·{' '}
+                    {surahDetail.numberOfAyahs} آية
+                    {selectedRiwayah === 'hafs' ? ` · الصفحة ${surahDetail.ayahs[0]?.page || 1}` : ''}
+                  </span>
+                </div>
+                <h2 className="font-serif-ar text-4xl font-bold text-[#0B6B4F] dark:text-[#F5F2EA] mb-4">
                   {surahDetail.name}
                 </h2>
-                <button
-                  type="button"
-                  onClick={() => playSurah(surahDetail.number, cleanSurahName(surahDetail.name))}
-                  className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] text-white text-xs font-medium transition-colors"
-                >
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  استماع لتلاوة السورة
-                </button>
+                <div className="flex flex-wrap items-center justify-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (primaryReciter) setSelectedReciter(primaryReciter);
+                      playSurah(
+                        surahDetail.number,
+                        cleanSurahName(surahDetail.name),
+                        primaryReciter
+                      );
+                    }}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-xs font-semibold transition-colors ${activeRiwayahDef.accent.activeBg}`}
+                  >
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    استماع برواية {activeRiwayahDef.shortName}
+                    {primaryReciter ? ` — ${primaryReciter.name.split('(')[0].trim()}` : ''}
+                  </button>
+                </div>
+                {activeRiwayahDef.scriptStyle === 'maghribi' && (
+                  <p className="text-[11px] text-[#50605B] dark:text-[#A9B9B4] mt-3 max-w-xl mx-auto">
+                    ملاحظة: يظهر النص بعلامات الضبط المغربي/المدني الأصيلة لهذه الرواية (نقطة الإمالة والتقليل والنقل: ۪ / ۬).
+                  </p>
+                )}
               </div>
 
               {surahDetail.number !== 1 && surahDetail.number !== 9 && (
-                <p className="font-quran text-center text-2xl sm:text-3xl text-[#1B1E1C] dark:text-[#F2EFE9] mb-8">
+                <p className="font-quran text-center text-2xl sm:text-3xl text-[#14221E] dark:text-[#F5F2EA] mb-8">
                   بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ
                 </p>
               )}

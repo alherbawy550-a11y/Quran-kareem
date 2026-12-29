@@ -5,9 +5,11 @@ import {
   QuranSearchResult,
   RadioStation,
   Reciter,
+  RiwayahId,
   SurahDetail,
   SurahSummary,
 } from '../types/app';
+import { getRiwayahById } from '../data/riwayatData';
 
 import heroMushafImg from '../assets/images/hero_mushaf_light_1797855856579.jpg';
 import recitationAlcoveImg from '../assets/images/recitation_alcove_1797855857359.jpg';
@@ -875,6 +877,8 @@ export const RECITERS: Reciter[] = [
     serverBase: 'https://cdn.mp3quran.net/audio/muhammad-abdulkareem/r2',
     description: 'ختمة مرتلة برواية ورش من طريق الأصبهاني بأداء رصين.',
     riwayahTag: 'murattal',
+    riwayahId: 'warsh',
+    riwayahName: 'ورش عن نافع',
   },
   {
     id: 'muhammad-abdullah-kisai',
@@ -885,6 +889,8 @@ export const RECITERS: Reciter[] = [
     description: 'قراءة متقنة برواية الدوري عن الكسائي بصوت هادئ.',
     isEgyptian: true,
     riwayahTag: 'murattal',
+    riwayahId: 'doori_kisai',
+    riwayahName: 'الدوري عن الكسائي',
   },
   {
     id: 'zain-ahmad',
@@ -903,6 +909,8 @@ export const RECITERS: Reciter[] = [
     serverBase: 'https://cdn.mp3quran.net/audio/noreen-siddiq/r1',
     description: 'صوت شجي خالد برواية الدوري عن أبي عمرو.',
     riwayahTag: 'murattal',
+    riwayahId: 'doori_amr',
+    riwayahName: 'الدوري عن أبي عمرو',
   },
   {
     id: 'majed-zamil',
@@ -1047,6 +1055,8 @@ export const RECITERS: Reciter[] = [
     serverBase: 'https://cdn.mp3quran.net/audio/ahmad-deeban/r7',
     description: 'ختمة متقنة برواية ورش عن نافع من طريق الأزرق.',
     riwayahTag: 'murattal',
+    riwayahId: 'warsh',
+    riwayahName: 'ورش عن نافع',
   },
   {
     id: 'malallah-jaber',
@@ -1102,7 +1112,338 @@ export const RECITERS: Reciter[] = [
     description: 'تلاوة محبوبة معروفة بالخشوع والتدبر الهادئ.',
     riwayahTag: 'murattal',
   },
+
+  // ================= ختمات القراءات والروايات المتواترة =================
+  // ورش عن نافع
+  {
+    id: 'husary-warsh',
+    name: 'محمود خليل الحصري (ورش)',
+    style: 'مرتل · ورش عن نافع',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r3',
+    description: 'الختمة الموثّقة برواية ورش عن نافع لشيخ عموم المقارئ المصرية.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+    riwayahId: 'warsh',
+    riwayahName: 'ورش عن نافع',
+  },
+  {
+    id: 'laayoun-warsh',
+    name: 'العيون الكوشي (ورش)',
+    style: 'مرتل · ورش عن نافع',
+    country: 'المغرب',
+    serverBase: 'https://cdn.mp3quran.net/audio/laayoun-kouchi/r1',
+    description: 'من أشهر أصوات المغرب العربي في رواية ورش عن نافع من طريق الأزرق.',
+    riwayahTag: 'murattal',
+    riwayahId: 'warsh',
+    riwayahName: 'ورش عن نافع',
+  },
+  {
+    id: 'yassen-warsh',
+    name: 'القارئ ياسين الجزائري (ورش)',
+    style: 'مرتل · ورش عن نافع',
+    country: 'الجزائر',
+    serverBase: 'https://cdn.mp3quran.net/audio/yassen-jazairi/r1',
+    description: 'ختمة جزائرية خاشعة عذبة برواية ورش عن نافع.',
+    riwayahTag: 'murattal',
+    riwayahId: 'warsh',
+    riwayahName: 'ورش عن نافع',
+  },
+
+  // قالون عن نافع
+  {
+    id: 'husary-qaloon',
+    name: 'محمود خليل الحصري (قالون)',
+    style: 'مرتل · قالون عن نافع',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r5',
+    description: 'الختمة المرجعية المضبوطة برواية قالون عن نافع.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+    riwayahId: 'qaloon',
+    riwayahName: 'قالون عن نافع',
+  },
+  {
+    id: 'tarabulsi-qaloon',
+    name: 'أحمد الطرابلسي (قالون)',
+    style: 'مرتل · قالون عن نافع',
+    country: 'ليبيا',
+    serverBase: 'https://cdn.mp3quran.net/audio/ahmad-tarabulsi/r1',
+    description: 'قراءة ليبية أصيلة متقنة برواية قالون عن نافع.',
+    riwayahTag: 'murattal',
+    riwayahId: 'qaloon',
+    riwayahName: 'قالون عن نافع',
+  },
+  {
+    id: 'dokali-qaloon',
+    name: 'الدوكالي محمد العالم (قالون)',
+    style: 'مرتل · قالون عن نافع',
+    country: 'ليبيا',
+    serverBase: 'https://cdn.mp3quran.net/audio/dokali-alim/r1',
+    description: 'ختمة مباركة بصوت الشيخ الدوكالي برواية قالون.',
+    riwayahTag: 'murattal',
+    riwayahId: 'qaloon',
+    riwayahName: 'قالون عن نافع',
+  },
+  {
+    id: 'naehi-qaloon',
+    name: 'وليد النائحي (قالون — أبي نشيط)',
+    style: 'مرتل · قالون عن نافع',
+    country: 'ليبيا',
+    serverBase: 'https://cdn.mp3quran.net/audio/waleed-naehi/r1',
+    description: 'رواية قالون عن نافع من طريق أبي نشيط بصوت هادئ متزن.',
+    riwayahTag: 'murattal',
+    riwayahId: 'qaloon',
+    riwayahName: 'قالون عن نافع',
+  },
+
+  // شعبة عن عاصم
+  {
+    id: 'sufi-shouba',
+    name: 'عبد الرشيد صوفي (شعبة)',
+    style: 'مرتل · شعبة عن عاصم',
+    country: 'الصومال',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdulrasheed-sufi/r5',
+    description: 'ختمة متقنة برواية شعبة عن عاصم بصوت الشيخ عبد الرشيد صوفي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'shouba',
+    riwayahName: 'شعبة عن عاصم',
+  },
+  {
+    id: 'hudhaifi-shouba',
+    name: 'علي بن عبد الرحمن الحذيفي (شعبة)',
+    style: 'مرتل · شعبة عن عاصم',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/ali-hudhaifi/r3',
+    description: 'إمام المسجد النبوي في ختمة مضبوطة برواية شعبة عن عاصم.',
+    riwayahTag: 'murattal',
+    riwayahId: 'shouba',
+    riwayahName: 'شعبة عن عاصم',
+  },
+  {
+    id: 'deeban-shouba',
+    name: 'أحمد ديبان (شعبة)',
+    style: 'مرتل · شعبة عن عاصم',
+    country: 'المغرب العربي',
+    serverBase: 'https://cdn.mp3quran.net/audio/ahmad-deeban/r2',
+    description: 'قراءة متقنة صافية برواية شعبة عن عاصم.',
+    riwayahTag: 'murattal',
+    riwayahId: 'shouba',
+    riwayahName: 'شعبة عن عاصم',
+  },
+
+  // البزي عن ابن كثير
+  {
+    id: 'abdullah-bazzi',
+    name: 'محمد عبد الحكيم سعيد العبدالله (البزي)',
+    style: 'مرتل · البزي عن ابن كثير',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-abdullah/r3',
+    description: 'ختمة متقنة برواية البزي عن ابن كثير المكي.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+    riwayahId: 'bazzi',
+    riwayahName: 'البزي عن ابن كثير',
+  },
+  {
+    id: 'okasha-bazzi',
+    name: 'عكاشة كميني (البزي)',
+    style: 'مرتل · البزي عن ابن كثير',
+    country: 'غانا',
+    serverBase: 'https://cdn.mp3quran.net/audio/okasha-kameny/r2',
+    description: 'تلاوة خاشعة مؤثرة برواية البزي عن ابن كثير المكي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'bazzi',
+    riwayahName: 'البزي عن ابن كثير',
+  },
+
+  // قنبل عن ابن كثير
+  {
+    id: 'abdullah-qumbul',
+    name: 'محمد عبد الحكيم سعيد العبدالله (قنبل)',
+    style: 'مرتل · قنبل عن ابن كثير',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/muhammad-abdullah/r4',
+    description: 'ختمة متقنة برواية قنبل عن ابن كثير المكي.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+    riwayahId: 'qumbul',
+    riwayahName: 'قنبل عن ابن كثير',
+  },
+  {
+    id: 'deeban-qumbul',
+    name: 'أحمد ديبان (قنبل)',
+    style: 'مرتل · قنبل عن ابن كثير',
+    country: 'المغرب العربي',
+    serverBase: 'https://cdn.mp3quran.net/audio/ahmad-deeban/r3',
+    description: 'تلاوة واضحة دقيقة برواية قنبل عن ابن كثير.',
+    riwayahTag: 'murattal',
+    riwayahId: 'qumbul',
+    riwayahName: 'قنبل عن ابن كثير',
+  },
+
+  // الدوري عن أبي عمرو
+  {
+    id: 'husary-doori-amr',
+    name: 'محمود خليل الحصري (الدوري — أبو عمرو)',
+    style: 'مرتل · الدوري عن أبي عمرو',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-husary/r4',
+    description: 'الختمة التعليمية المرجعية برواية الدوري عن أبي عمرو البصري.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+    riwayahId: 'doori_amr',
+    riwayahName: 'الدوري عن أبي عمرو',
+  },
+  {
+    id: 'fateh-doori-amr',
+    name: 'الفاتح محمد الزبير (الدوري — أبو عمرو)',
+    style: 'مرتل · الدوري عن أبي عمرو',
+    country: 'السودان',
+    serverBase: 'https://cdn.mp3quran.net/audio/fateh-zubair/r1',
+    description: 'أحد أعذب أصوات السودان في رواية الدوري عن أبي عمرو.',
+    riwayahTag: 'murattal',
+    riwayahId: 'doori_amr',
+    riwayahName: 'الدوري عن أبي عمرو',
+  },
+
+  // السوسي عن أبي عمرو
+  {
+    id: 'sufi-soosi',
+    name: 'عبد الرشيد صوفي (السوسي)',
+    style: 'مرتل · السوسي عن أبي عمرو',
+    country: 'الصومال',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdulrasheed-sufi/r2',
+    description: 'الختمة الأشهر لرواية السوسي عن أبي عمرو بالإدغام الكبير.',
+    riwayahTag: 'murattal',
+    riwayahId: 'soosi',
+    riwayahName: 'السوسي عن أبي عمرو',
+  },
+
+  // خلف عن حمزة
+  {
+    id: 'sufi-khalaf',
+    name: 'عبد الرشيد صوفي (خلف عن حمزة)',
+    style: 'مرتل · خلف عن حمزة',
+    country: 'الصومال',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdulrasheed-sufi/r1',
+    description: 'ختمة نادرة متقنة برواية خلف عن حمزة الكوفي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'khalaf',
+    riwayahName: 'خلف عن حمزة',
+  },
+
+  // خلاد عن حمزة
+  {
+    id: 'saltani-khallad',
+    name: 'مفتاح السلطني (خلاد عن حمزة)',
+    style: 'مرتل · خلاد عن حمزة',
+    country: 'ليبيا',
+    serverBase: 'https://cdn.mp3quran.net/audio/muftah-saltani/r7',
+    description: 'قراءة متقنة من القراءات السبع برواية خلاد عن حمزة.',
+    riwayahTag: 'murattal',
+    riwayahId: 'khallad',
+    riwayahName: 'خلاد عن حمزة',
+  },
+
+  // الدوري عن الكسائي
+  {
+    id: 'sufi-doori-kisai',
+    name: 'عبد الرشيد صوفي (الدوري — الكسائي)',
+    style: 'مرتل · الدوري عن الكسائي',
+    country: 'الصومال',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdulrasheed-sufi/r8',
+    description: 'ختمة كاملة متقنة برواية الدوري عن الكسائي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'doori_kisai',
+    riwayahName: 'الدوري عن الكسائي',
+  },
+  {
+    id: 'sheimy-doori-kisai',
+    name: 'محمود الشيمي (الدوري — الكسائي)',
+    style: 'مرتل · الدوري عن الكسائي',
+    country: 'مصر',
+    serverBase: 'https://cdn.mp3quran.net/audio/mahmoud-sheimy/r1',
+    description: 'قراءة مصرية أصيلة متقنة برواية الدوري عن الكسائي.',
+    isEgyptian: true,
+    riwayahTag: 'murattal',
+    riwayahId: 'doori_kisai',
+    riwayahName: 'الدوري عن الكسائي',
+  },
+
+  // أبو الحارث عن الكسائي
+  {
+    id: 'sufi-abuharith',
+    name: 'عبد الرشيد صوفي (أبو الحارث)',
+    style: 'مرتل · أبو الحارث عن الكسائي',
+    country: 'الصومال',
+    serverBase: 'https://cdn.mp3quran.net/audio/abdulrasheed-sufi/r7',
+    description: 'ختمة موثّقة برواية أبي الحارث عن الكسائي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'abuharith',
+    riwayahName: 'أبو الحارث عن الكسائي',
+  },
+
+  // هشام عن ابن عامر
+  {
+    id: 'saltani-hisham',
+    name: 'مفتاح السلطني (هشام)',
+    style: 'مرتل · هشام عن ابن عامر',
+    country: 'ليبيا',
+    serverBase: 'https://cdn.mp3quran.net/audio/muftah-saltani/r6',
+    description: 'ختمة نادرة برواية هشام عن ابن عامر الشامي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'hisham',
+    riwayahName: 'هشام عن ابن عامر',
+  },
+
+  // ابن ذكوان عن ابن عامر
+  {
+    id: 'saltani-dhakwan',
+    name: 'مفتاح السلطني (ابن ذكوان)',
+    style: 'مرتل · ابن ذكوان عن ابن عامر',
+    country: 'ليبيا',
+    serverBase: 'https://cdn.mp3quran.net/audio/muftah-saltani/r5',
+    description: 'ختمة نادرة برواية ابن ذكوان عن ابن عامر الشامي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'dhakwan',
+    riwayahName: 'ابن ذكوان عن ابن عامر',
+  },
+
+  // رويس عن يعقوب الحضرمي
+  {
+    id: 'mazrouei-ruways',
+    name: 'ياسر المزروعي (رويس)',
+    style: 'مرتل · رويس عن يعقوب',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/yasser-mazrouei/r2',
+    description: 'ختمة نادرة من القراءات العشر برواية رويس عن يعقوب الحضرمي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'ruways',
+    riwayahName: 'رويس عن يعقوب الحضرمي',
+  },
+
+  // روح عن يعقوب الحضرمي
+  {
+    id: 'mazrouei-rawh',
+    name: 'ياسر المزروعي (روح)',
+    style: 'مرتل · روح عن يعقوب',
+    country: 'السعودية',
+    serverBase: 'https://cdn.mp3quran.net/audio/yasser-mazrouei/r3',
+    description: 'ختمة نادرة من القراءات العشر برواية روح عن يعقوب الحضرمي.',
+    riwayahTag: 'murattal',
+    riwayahId: 'rawh',
+    riwayahName: 'روح عن يعقوب الحضرمي',
+  },
 ];
+
+export function getReciterRiwayahId(reciter: Reciter): RiwayahId {
+  return reciter.riwayahId || 'hafs';
+}
+
+export function getRecitersByRiwayah(riwayahId: RiwayahId): Reciter[] {
+  return RECITERS.filter((r) => getReciterRiwayahId(r) === riwayahId);
+}
 
 export function extractYouTubeId(input: string): string | null {
   const raw = input.trim();
@@ -1221,6 +1562,86 @@ export async function fetchMushafPage(pageNumber: number): Promise<MushafPage> {
   return pageData;
 }
 
+const riwayahSurahCache = new Map<string, SurahDetail>();
+
+export async function fetchSurahByRiwayah(
+  surahNumber: number,
+  riwayahId: RiwayahId = 'hafs'
+): Promise<SurahDetail> {
+  if (riwayahId === 'hafs') {
+    const hafs = await fetchSurahWithTafsir(surahNumber);
+    return {
+      ...hafs,
+      riwayahId: 'hafs',
+      riwayahLabel: 'حفص عن عاصم',
+    };
+  }
+
+  const def = getRiwayahById(riwayahId);
+  if (!def.mushafEditionId || def.mushafEditionId === 'alquran-cloud') {
+    const fallback = await fetchSurahWithTafsir(surahNumber);
+    return {
+      ...fallback,
+      riwayahId: 'hafs',
+      riwayahLabel: 'حفص عن عاصم',
+    };
+  }
+
+  const cacheKey = `${riwayahId}:${surahNumber}`;
+  const cached = riwayahSurahCache.get(cacheKey);
+  if (cached) return cached;
+
+  const editionUrl = `https://cdn.jsdelivr.net/gh/fawazahmed0/quran-api@1/editions/${def.mushafEditionId}/${surahNumber}.json`;
+
+  const [editionRes, hafsMetaResult, surahListResult] = await Promise.all([
+    fetch(editionUrl),
+    fetchSurahWithTafsir(surahNumber).catch(() => null),
+    fetchSurahList().catch(() => [] as SurahSummary[]),
+  ]);
+
+  if (!editionRes.ok) {
+    throw new Error(`تعذّر تحميل نص سورة برواية ${def.name} حالياً. تحقق من الاتصال بالإنترنت.`);
+  }
+
+  const editionJson = (await editionRes.json()) as {
+    chapter?: Array<{ chapter: number; verse: number; text: string }>;
+  };
+  const verses = editionJson.chapter || [];
+  if (verses.length === 0) {
+    throw new Error(`لم تتوفر آيات لهذه السورة برواية ${def.name}.`);
+  }
+
+  const summary = surahListResult.find((s) => s.number === surahNumber);
+  const name = hafsMetaResult?.name || summary?.name || `سورة ${surahNumber}`;
+  const englishName = hafsMetaResult?.englishName || summary?.englishName || `Surah ${surahNumber}`;
+  const revelationType = hafsMetaResult?.revelationType || summary?.revelationType || 'Meccan';
+
+  const detail: SurahDetail = {
+    number: surahNumber,
+    name,
+    englishName,
+    revelationType,
+    numberOfAyahs: verses.length,
+    riwayahId: def.id,
+    riwayahLabel: def.name,
+    ayahs: verses.map((v, idx) => {
+      const refAyah = hafsMetaResult?.ayahs?.[idx];
+      return {
+        number: surahNumber * 1000 + v.verse,
+        numberInSurah: v.verse,
+        text: v.text,
+        juz: refAyah?.juz || 1,
+        page: refAyah?.page || 1,
+        hizbQuarter: refAyah?.hizbQuarter || 1,
+        tafsir: refAyah?.tafsir || '',
+      };
+    }),
+  };
+
+  riwayahSurahCache.set(cacheKey, detail);
+  return detail;
+}
+
 export function cleanSurahName(name: string): string {
   return name.replace(/^سُورَةُ\s*/u, '').trim();
 }
@@ -1230,11 +1651,22 @@ export function stripLeadingBismillah(text: string, surahNumber: number, ayahNum
   const bismillahVariants = [
     'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ',
     'بِسْمِ اللَّهِ الرَّحْمَنِ الرَّحِيمِ ',
+    'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ ',
+    'بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ ',
     'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
+    'بِسْمِ ٱللَّهِ ٱلرَّحْمَٰنِ ٱلرَّحِيمِ',
   ];
   for (const b of bismillahVariants) {
     if (text.startsWith(b)) {
       return text.slice(b.length).trim();
+    }
+  }
+  // Fallback for Maghribi/Warsh/Qaloon diacritics encoding where Bismillah precedes the ayah
+  const match = text.match(/^بِسْمِ\s+[^\s]+\s+[^\s]+\s+[^\s]+\s+/u);
+  if (match && match[0].includes('ر') && match[0].includes('ح') && text.length > match[0].length) {
+    const firstWord = match[0].trim();
+    if (firstWord.startsWith('بِسْمِ')) {
+      return text.slice(match[0].length).trim();
     }
   }
   return text;

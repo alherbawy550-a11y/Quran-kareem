@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, Heart, Volume2, VolumeX, X } from 'lucide-react';
-import { ActiveTab, AdminTab, SacredMonthId } from './types/app';
+import { ActiveTab, AdminTab, RiwayahId, SacredMonthId } from './types/app';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthProvider } from './contexts/AuthContext';
 import { AudioProvider } from './contexts/AudioContext';
@@ -74,6 +74,8 @@ function AppShell() {
   const [mushafAyahNumber, setMushafAyahNumber] = useState<number | null>(
     initialLink.ayahNumber ?? null
   );
+  const [mushafRiwayahId, setMushafRiwayahId] = useState<RiwayahId | undefined>(undefined);
+  const [recitationsRiwayahId, setRecitationsRiwayahId] = useState<RiwayahId | 'all'>('all');
   const [deepLinkVideoId] = useState<string | undefined>(initialLink.videoId);
   const [deepLinkBookId] = useState<string | undefined>(initialLink.bookId);
   const [deepLinkFileId] = useState<string | undefined>(initialLink.fileId);
@@ -455,12 +457,20 @@ function AppShell() {
     });
   };
 
-  const handleOpenSurah = (surahNumber: number, ayahNumber?: number) => {
+  const handleOpenSurah = (surahNumber: number, ayahNumber?: number, riwayahId?: RiwayahId) => {
     const safeSurah = Math.max(1, Math.min(114, surahNumber));
     setMushafSurahNumber(safeSurah);
     setMushafAyahNumber(ayahNumber ?? null);
+    if (riwayahId) setMushafRiwayahId(riwayahId);
     setActiveTab('mushaf');
     updateBrowserDeepLink('mushaf', { surah: safeSurah, ayah: ayahNumber });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenRiwayahRecitations = (riwayahId: RiwayahId | 'all') => {
+    setRecitationsRiwayahId(riwayahId);
+    setActiveTab('recitations');
+    updateBrowserDeepLink('recitations');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -545,10 +555,15 @@ function AppShell() {
           <MushafView
             initialSurahNumber={mushafSurahNumber}
             initialAyahNumber={mushafAyahNumber}
+            initialRiwayahId={mushafRiwayahId}
+            onOpenRiwayahRecitations={handleOpenRiwayahRecitations}
           />
         )}
         {activeTab === 'recitations' && (
-          <RecitationsView onOpenSurah={handleOpenSurah} />
+          <RecitationsView
+            onOpenSurah={handleOpenSurah}
+            initialRiwayahId={recitationsRiwayahId}
+          />
         )}
         {activeTab === 'seasons' && (
           <SacredMonthsView onPrepareKhutbah={handlePrepareKhutbah} />

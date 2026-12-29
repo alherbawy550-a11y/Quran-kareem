@@ -18,6 +18,24 @@ export interface AyahItem {
   tafsir?: string;
 }
 
+export type RiwayahId =
+  | 'hafs'
+  | 'warsh'
+  | 'qaloon'
+  | 'shouba'
+  | 'bazzi'
+  | 'qumbul'
+  | 'doori_amr'
+  | 'soosi'
+  | 'khalaf'
+  | 'khallad'
+  | 'doori_kisai'
+  | 'abuharith'
+  | 'hisham'
+  | 'dhakwan'
+  | 'ruways'
+  | 'rawh';
+
 export interface SurahDetail {
   number: number;
   name: string;
@@ -25,6 +43,8 @@ export interface SurahDetail {
   revelationType: 'Meccan' | 'Medinan';
   numberOfAyahs: number;
   ayahs: AyahItem[];
+  riwayahId?: RiwayahId;
+  riwayahLabel?: string;
 }
 
 export interface MushafPage {
@@ -47,6 +67,8 @@ export interface Reciter {
   description: string;
   isEgyptian?: boolean;
   riwayahTag?: 'murattal' | 'mujawwad' | 'muallim';
+  riwayahId?: RiwayahId;
+  riwayahName?: string;
   availableSurahs?: number[];
 }
 
