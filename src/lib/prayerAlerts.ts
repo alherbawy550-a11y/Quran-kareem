@@ -897,6 +897,8 @@ async function writeToPersistentCache(cacheKey: string, buf: ArrayBuffer): Promi
   }
 }
 
+let ttsBackoffUntil = 0;
+
 async function fetchDhikrWavBuffer(
   text: string,
   voiceId: DhikrVoiceId
@@ -914,12 +916,14 @@ async function fetchDhikrWavBuffer(
     return res ? res.slice(0) : null;
   }
 
+  if (Date.now() < ttsBackoffUntil) return null;
+
   const voice = DHIKR_VOICES.find((v) => v.id === voiceId) || DHIKR_VOICES[0];
 
   const promise = (async (): Promise<ArrayBuffer | null> => {
     try {
       const controller = new AbortController();
-      // Generous 18s timeout so Vercel cold starts never kill studio voice and drop to robotic browser TTS
+      // Generous 18s timeout so Vercel cold starts never kill TTS and drop prematurely to browser TTS
       const tid = window.setTimeout(() => controller.abort(), 18000);
       const res = await fetch('/api/khutbah/speak', {
         method: 'POST',
@@ -930,10 +934,14 @@ async function fetchDhikrWavBuffer(
           voice: voice.id,
           language: voice.language,
           style: voice.style,
-          quality: cleanText.length <= 260 ? 'studio' : 'lite',
+          quality: 'lite',
         }),
       });
       window.clearTimeout(tid);
+      if (res.status === 429) {
+        ttsBackoffUntil = Date.now() + 15 * 60 * 1000;
+        return null;
+      }
       if (!res.ok) return null;
       const json = (await res.json()) as { audioBase64?: string };
       if (!json.audioBase64) return null;

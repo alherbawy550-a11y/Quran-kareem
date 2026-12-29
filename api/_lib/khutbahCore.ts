@@ -1322,6 +1322,7 @@ interface TtsCacheEntry {
 }
 const ttsServerCache = new Map<string, TtsCacheEntry>();
 const MAX_TTS_CACHE_ITEMS = 48;
+let studioTtsCooldownUntil = 0;
 
 function trimAtBoundary(input: string, maxChars: number): { text: string; truncated: boolean } {
   const cleaned = input.replace(/\s+/g, ' ').trim();
@@ -1376,9 +1377,10 @@ export async function speakTextCore(
     typeof rawBody.style === 'string' && rawBody.style.trim()
       ? rawBody.style.trim().slice(0, 180)
       : 'Warm, serene, natural native Arabic devotional voice with crisp classical articulation, gentle measured pace, soft breathing pauses, and deeply calm spiritual warmth.';
-  const preferStudio = rawBody.quality === 'studio' && text.length <= 360;
+  const requestStudio = rawBody.quality === 'studio' && text.length <= 360;
+  const preferStudio = requestStudio && Date.now() >= studioTtsCooldownUntil;
 
-  const cacheKey = `${preferStudio ? 'studio' : 'lite'}|${language}|${voice}|${rawStyle}|${text}`;
+  const cacheKey = `${language}|${voice}|${rawStyle}|${text}`;
   const cachedEntry = ttsServerCache.get(cacheKey);
   if (cachedEntry) {
     return {
@@ -1419,13 +1421,24 @@ export async function speakTextCore(
       try {
         audioBase64 = await runTts('gemini-3.8-flash-tts');
       } catch (studioErr) {
-        console.warn('Studio TTS failed, falling back to lite TTS:', studioErr);
+        if (isQuotaOrRateError(studioErr)) {
+          // Cool down studio TTS after hitting Free Tier quota so subsequent calls go straight to lite TTS
+          studioTtsCooldownUntil = Date.now() + 12 * 60 * 60 * 1000;
+        }
+        audioBase64 = '';
       }
     }
     if (!audioBase64) {
       try {
         audioBase64 = await runTts('gemini-3.8-flash-lite-tts');
       } catch (firstErr) {
+        if (isQuotaOrRateError(firstErr)) {
+          return {
+            ok: false,
+            status: 429,
+            error: 'وصلت خدمة القراءة الصوتية للحد اليومي المجاني مؤقتاً. سيتم استخدام الصوت المحلي في المتصفح تلقائياً.',
+          };
+        }
         if (isTransientError(firstErr)) {
           await sleep(600);
           audioBase64 = await runTts('gemini-3.8-flash-lite-tts');
