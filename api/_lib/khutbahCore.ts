@@ -617,6 +617,17 @@ function markSearchGroundingCooldown(err: unknown) {
   }
 }
 
+const FAST_KHUTBAH_MODEL = 'gemini-3.5-flash-lite';
+
+async function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return await Promise.race([
+    promise,
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error(`${label} timeout`)), ms)
+    ),
+  ]);
+}
+
 async function runInteractionWithRetry(
   ai: GoogleGenAI,
   params: Parameters<GoogleGenAI['interactions']['create']>[0]
@@ -625,7 +636,7 @@ async function runInteractionWithRetry(
     return await ai.interactions.create(params);
   } catch (err) {
     if (isTransientError(err)) {
-      await sleep(900);
+      await sleep(700);
       return await ai.interactions.create(params);
     }
     throw err;
@@ -691,7 +702,7 @@ export async function generateKhutbahCore(
 
   const wantSearch = qualityMode === 'verified';
   const useSearch = wantSearch && isSearchGroundingAvailable();
-  const thinkingLevel = qualityMode === 'scholarly' ? 'medium' : 'low';
+  const thinkingLevel = qualityMode === 'scholarly' ? 'low' : 'minimal';
 
   const lengthGuidance =
     durationKey === 'short'
@@ -735,8 +746,8 @@ export async function generateKhutbahCore(
   let interaction: unknown;
 
   try {
-    interaction = await runInteractionWithRetry(ai, {
-      model: 'gemini-helium',
+    const requestPromise = runInteractionWithRetry(ai, {
+      model: FAST_KHUTBAH_MODEL,
       system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
       input: inputPayload,
       store: false,
@@ -748,14 +759,17 @@ export async function generateKhutbahCore(
         schema: KHUTBAH_JSON_SCHEMA,
       },
     });
+    interaction = useSearch
+      ? await withTimeout(requestPromise, 14_000, 'khutbah search grounding')
+      : await requestPromise;
   } catch (err) {
     if (useSearch) {
       markSearchGroundingCooldown(err);
-      console.warn('Search grounding failed, retrying without search tool:', err);
+      console.warn('Search grounding failed or timed out, retrying fast without search tool:', err);
       try {
         searchFallbackUsed = true;
         interaction = await runInteractionWithRetry(ai, {
-          model: 'gemini-helium',
+          model: FAST_KHUTBAH_MODEL,
           system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
           input: inputPayload,
           store: false,
@@ -863,7 +877,7 @@ export async function refineKhutbahCore(
 
   try {
     const interaction = await runInteractionWithRetry(ai, {
-      model: 'gemini-helium',
+      model: FAST_KHUTBAH_MODEL,
       system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
       input: prompt,
       store: false,
@@ -941,8 +955,8 @@ export async function verifyHadithCore(
   let interaction: unknown;
 
   try {
-    interaction = await runInteractionWithRetry(ai, {
-      model: 'gemini-helium',
+    const requestPromise = runInteractionWithRetry(ai, {
+      model: FAST_KHUTBAH_MODEL,
       system_instruction: VERIFY_SYSTEM_INSTRUCTION,
       input: prompt,
       store: false,
@@ -954,13 +968,16 @@ export async function verifyHadithCore(
         schema: VERIFY_HADITH_SCHEMA,
       },
     });
+    interaction = useSearch
+      ? await withTimeout(requestPromise, 14_000, 'hadith verify search grounding')
+      : await requestPromise;
   } catch (err) {
     if (useSearch) {
       markSearchGroundingCooldown(err);
       try {
         searchFallbackUsed = true;
         interaction = await runInteractionWithRetry(ai, {
-          model: 'gemini-helium',
+          model: FAST_KHUTBAH_MODEL,
           system_instruction: VERIFY_SYSTEM_INSTRUCTION,
           input: prompt,
           store: false,
@@ -1072,15 +1089,15 @@ export async function transcribeAudioCore(
       transcript = normalizeArabicTranscript((interaction.output_text || '').trim());
     } catch (err) {
       lastError = err;
-      console.warn('Primary gemini-3.5-transcribe failed, falling back to gemini-helium:', err);
+      console.warn('Primary gemini-3.5-transcribe failed, falling back to gemini-3.5-flash-lite:', err);
     }
   }
 
-  // Fallback: gemini-helium multimodal audio (handles tricky containers & pure Arabic nicely)
+  // Fallback: gemini-3.5-flash-lite multimodal audio (handles tricky containers & pure Arabic nicely)
   if (!transcript && textAi) {
     try {
       const interaction = await runInteractionWithRetry(textAi, {
-        model: 'gemini-helium',
+        model: FAST_KHUTBAH_MODEL,
         input: [
           {
             type: 'audio',
@@ -1100,7 +1117,7 @@ export async function transcribeAudioCore(
       );
     } catch (fallbackErr) {
       lastError = fallbackErr;
-      console.error('Fallback gemini-helium audio transcribe error:', fallbackErr);
+      console.error('Fallback gemini-3.5-flash-lite audio transcribe error:', fallbackErr);
     }
   }
 
@@ -1211,7 +1228,7 @@ export async function chatKhutbahCore(
 
   try {
     const interaction = await runInteractionWithRetry(ai, {
-      model: 'gemini-helium',
+      model: FAST_KHUTBAH_MODEL,
       system_instruction: `${KHUTBAH_SYSTEM_INSTRUCTION}\n\nأنت أيضاً محاور ذكي متواضع يساعد الخطيب في محادثة مستمرة لتعديل خطبته وقراءة صوره وملفاته وتركيب مقدمته الخاصة وإنهاء خطبته بأعلى جودة منبرية.`,
       input: inputPayload,
       store: false,
@@ -1546,7 +1563,7 @@ export async function assistAiCore(
         .join('\n');
 
       const interaction = await runInteractionWithRetry(ai, {
-        model: 'gemini-helium',
+        model: FAST_KHUTBAH_MODEL,
         system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
         input: prompt,
         store: false,
@@ -1594,7 +1611,7 @@ export async function assistAiCore(
         .join('\n');
 
       const interaction = await runInteractionWithRetry(ai, {
-        model: 'gemini-helium',
+        model: FAST_KHUTBAH_MODEL,
         system_instruction:
           'أنت مفسّر ومدبّر قرآني منضبط بكتب التفسير المعتمدة كالسعدي وابن كثير، تجعل القرآن قريباً من القلوب بأسلوب هادئ أمين دون أي تحريف أو مبالغة.',
         input: prompt,
@@ -1662,7 +1679,7 @@ export async function assistAiCore(
       .join('\n');
 
     const interaction = await runInteractionWithRetry(ai, {
-      model: 'gemini-helium',
+      model: FAST_KHUTBAH_MODEL,
       system_instruction:
         'أنت محرّر محتوى دعوي إسلامي راقٍ، تحوّل الخطب الموثقة إلى رسائل قصيرة أنيقة تليق بالمشاركة في المساجد ومجموعات العائلة والأصدقاء.',
       input: prompt,
@@ -1829,7 +1846,7 @@ export async function auditKhutbahCore(
 
   try {
     const interaction = await runInteractionWithRetry(ai, {
-      model: 'gemini-helium',
+      model: FAST_KHUTBAH_MODEL,
       system_instruction: KHUTBAH_SYSTEM_INSTRUCTION,
       input: prompt,
       store: false,

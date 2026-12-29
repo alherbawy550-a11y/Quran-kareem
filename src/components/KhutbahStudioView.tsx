@@ -177,11 +177,33 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
   const [mountingIntro, setMountingIntro] = useState(false);
 
   const [loading, setLoading] = useState(false);
+  const [genElapsedSec, setGenElapsedSec] = useState(0);
+  const generateAbortRef = useRef<AbortController | null>(null);
   const [refiningAction, setRefiningAction] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedOutline, setCopiedOutline] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!loading) {
+      setGenElapsedSec(0);
+      return;
+    }
+    setGenElapsedSec(0);
+    const id = window.setInterval(() => {
+      setGenElapsedSec((s) => s + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [loading]);
+
+  const handleCancelGenerate = () => {
+    if (generateAbortRef.current) {
+      generateAbortRef.current.abort();
+      generateAbortRef.current = null;
+    }
+    setLoading(false);
+  };
 
   // AI Title Ideas state
   const [ideasLoading, setIdeasLoading] = useState(false);
@@ -621,28 +643,41 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
       return;
     }
 
+    if (generateAbortRef.current) {
+      generateAbortRef.current.abort();
+    }
+    const controller = new AbortController();
+    generateAbortRef.current = controller;
+
     setError(null);
     setSavedNotice(null);
     setLoading(true);
     try {
-      const response = await postKhutbahApi<{ khutbah?: KhutbahDocument }>('/api/khutbah/generate', {
-        topic: cleaned,
-        occasion,
-        duration,
-        tone,
-        monthFocus,
-        qualityMode,
-        introPresetId,
-        customIntro: customIntro.trim(),
-        extraNotes: extraNotes.trim(),
-        attachments: composerAttachments.map((a) => ({
-          name: a.name,
-          kind: a.kind,
-          mimeType: a.mimeType,
-          dataBase64: a.dataBase64,
-          textContent: a.textContent,
-        })),
-      });
+      const response = await postKhutbahApi<{ khutbah?: KhutbahDocument }>(
+        '/api/khutbah/generate',
+        {
+          topic: cleaned,
+          occasion,
+          duration,
+          tone,
+          monthFocus,
+          qualityMode,
+          introPresetId,
+          customIntro: customIntro.trim(),
+          extraNotes: extraNotes.trim(),
+          attachments: composerAttachments.map((a) => ({
+            name: a.name,
+            kind: a.kind,
+            mimeType: a.mimeType,
+            dataBase64: a.dataBase64,
+            textContent: a.textContent,
+          })),
+        },
+        { signal: controller.signal, timeoutMs: 65_000 }
+      );
+      if (response.aborted) {
+        return;
+      }
       if (!response.ok || !response.data?.khutbah) {
         setError(response.error || 'تعذّر توليد الخطبة حالياً. يرجى إعادة المحاولة.');
         return;
@@ -668,6 +703,9 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
     } catch {
       setError('تعذّر الاتصال بخادم إعداد الخطب حالياً. تأكد من اتصالك وأعد المحاولة.');
     } finally {
+      if (generateAbortRef.current === controller) {
+        generateAbortRef.current = null;
+      }
       setLoading(false);
     }
   };
@@ -677,11 +715,15 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
     setError(null);
     setRefiningAction(action);
     try {
-      const response = await postKhutbahApi<{ khutbah?: KhutbahDocument }>('/api/khutbah/refine', {
-        khutbah: currentKhutbah,
-        action,
-        customInstruction: customText || '',
-      });
+      const response = await postKhutbahApi<{ khutbah?: KhutbahDocument }>(
+        '/api/khutbah/refine',
+        {
+          khutbah: currentKhutbah,
+          action,
+          customInstruction: customText || '',
+        },
+        { timeoutMs: 60_000 }
+      );
       if (!response.ok || !response.data?.khutbah) {
         setError(response.error || 'تعذّر تعديل الخطبة حالياً.');
         return;
@@ -1205,9 +1247,17 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
               {error && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-800 dark:text-red-200 leading-relaxed"
+                  className="rounded-xl border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-4 py-3 text-xs text-red-800 dark:text-red-200 leading-relaxed flex flex-wrap items-center justify-between gap-2"
                 >
-                  {error}
+                  <span>{error}</span>
+                  <button
+                    type="button"
+                    onClick={() => void handleGenerate()}
+                    className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-red-700 hover:bg-red-800 text-white font-semibold shrink-0"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    إعادة المحاولة
+                  </button>
                 </div>
               )}
 
@@ -1215,12 +1265,14 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                 <button
                   type="submit"
                   disabled={loading}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-sm font-semibold transition-colors disabled:opacity-60"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-[#0B6B4F] hover:bg-[#08533D] dark:bg-[#198A68] dark:hover:bg-[#22A37D] text-white text-sm font-semibold transition-colors disabled:opacity-75"
                 >
                   {loading ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin" />
-                      جاري صياغة الخطبة وتخريج الأدلة...
+                      <span className="tabular-nums">
+                        جاري صياغة الخطبة وتخريج الأدلة... ({genElapsedSec} ث)
+                      </span>
                     </>
                   ) : (
                     <>
@@ -1229,6 +1281,16 @@ export const KhutbahStudioView: React.FC<KhutbahStudioViewProps> = ({
                     </>
                   )}
                 </button>
+                {loading && (
+                  <button
+                    type="button"
+                    onClick={handleCancelGenerate}
+                    className="inline-flex items-center gap-1.5 px-4 py-3 rounded-xl border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40 text-xs font-semibold transition-colors"
+                  >
+                    <Square className="w-3.5 h-3.5 fill-current" />
+                    إلغاء
+                  </button>
+                )}
                 <span className="text-[11px] text-[#5C615B] dark:text-[#A9B1A9]">
                   تشمل: آية محورية + محاور + خطبتين + تخريج + تنبيهات + نصائح إلقاء.
                 </span>
