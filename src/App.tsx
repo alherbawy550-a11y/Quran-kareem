@@ -478,7 +478,7 @@ function AppShell() {
   };
 
   return (
-    <div dir="rtl" className="min-h-screen flex flex-col mishkat-sanctuary-bg bg-[#F9F6EF] text-[#171B18] dark:bg-[#0B120F] dark:text-[#F3EFE7] transition-colors">
+    <div dir="rtl" className="min-h-screen flex flex-col mishkat-sanctuary-bg bg-[#FCF8EE] text-[#14221E] dark:bg-[#091314] dark:text-[#F5F2EA] transition-colors">
       <Header
         activeTab={activeTab}
         onNavigate={handleNavigate}

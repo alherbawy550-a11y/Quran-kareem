@@ -3,27 +3,27 @@
 
 @layer base {
   :root {
-    --canvas: #F9F6EF;
-    --surface: #F1ECE1;
-    --card: #FFFDF9;
-    --ink: #171B18;
-    --ink-muted: #585F59;
-    --line: #E2D9C8;
-    --accent: #0F382B;
-    --accent-hover: #0B2A20;
-    --gold: #8E6B29;
+    --canvas: #FCF8EE;
+    --surface: #F2ECE0;
+    --card: #FFFFFF;
+    --ink: #14221E;
+    --ink-muted: #4C615A;
+    --line: #E0D7C5;
+    --accent: #0B6B4F;
+    --accent-hover: #08543E;
+    --gold: #C28A1A;
   }
 
   .dark {
-    --canvas: #0B120F;
-    --surface: #121C17;
-    --card: #16221C;
-    --ink: #F3EFE7;
-    --ink-muted: #A4AEA5;
-    --line: #24342C;
-    --accent: #2C785F;
-    --accent-hover: #368E71;
-    --gold: #CFA95E;
+    --canvas: #091314;
+    --surface: #102022;
+    --card: #132829;
+    --ink: #F5F2EA;
+    --ink-muted: #A4C0BA;
+    --line: #1F3C3D;
+    --accent: #1B9976;
+    --accent-hover: #22B38B;
+    --gold: #E6BC5A;
   }
 
   html {
@@ -41,14 +41,18 @@
 
 .mishkat-sanctuary-bg {
   background-image:
-    radial-gradient(ellipse 70% 42% at 50% -4%, rgba(201, 164, 92, 0.11), transparent 72%),
-    radial-gradient(ellipse 52% 35% at 10% 18%, rgba(15, 56, 43, 0.045), transparent 70%);
+    radial-gradient(ellipse 68% 42% at 50% -4%, rgba(234, 179, 8, 0.16), transparent 70%),
+    radial-gradient(ellipse 50% 38% at 6% 18%, rgba(15, 118, 110, 0.1), transparent 68%),
+    radial-gradient(ellipse 46% 36% at 94% 26%, rgba(11, 107, 79, 0.085), transparent 68%),
+    radial-gradient(ellipse 42% 30% at 50% 88%, rgba(194, 109, 39, 0.065), transparent 70%);
 }
 
 .dark .mishkat-sanctuary-bg {
   background-image:
-    radial-gradient(ellipse 70% 42% at 50% -4%, rgba(207, 169, 94, 0.09), transparent 72%),
-    radial-gradient(ellipse 55% 40% at 88% 12%, rgba(44, 120, 95, 0.08), transparent 70%);
+    radial-gradient(ellipse 68% 42% at 50% -4%, rgba(234, 179, 8, 0.13), transparent 70%),
+    radial-gradient(ellipse 52% 40% at 8% 16%, rgba(20, 145, 140, 0.14), transparent 70%),
+    radial-gradient(ellipse 48% 36% at 90% 22%, rgba(27, 153, 118, 0.12), transparent 68%),
+    radial-gradient(ellipse 46% 32% at 52% 92%, rgba(180, 100, 38, 0.08), transparent 70%);
 }
 
 .mishkat-corner-frame {

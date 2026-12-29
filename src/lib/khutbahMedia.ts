@@ -2,31 +2,71 @@ import { KhutbahAttachment } from '../types/app';
 
 export async function postKhutbahApi<T>(
   url: string,
-  body: unknown
-): Promise<{ ok: boolean; data?: T; error?: string }> {
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+  body: unknown,
+  options?: { signal?: AbortSignal; timeoutMs?: number }
+): Promise<{ ok: boolean; data?: T; error?: string; aborted?: boolean }> {
+  const controller = new AbortController();
+  const timeoutMs = options?.timeoutMs ?? 45_000;
+  let timedOut = false;
 
-  const contentType = res.headers.get('content-type') || '';
-  if (!contentType.includes('application/json')) {
-    return {
-      ok: false,
-      error:
-        'مسار الذكاء الاصطناعي غير مفعّل بعد على هذا النطاق. تأكد من رفع آخر نسخة إلى Vercel وإضافة المتغير GEMINI_API_KEY في إعدادات المشروع ثم إعادة النشر.',
-    };
+  const onExternalAbort = () => controller.abort();
+  if (options?.signal) {
+    if (options.signal.aborted) {
+      return { ok: false, aborted: true, error: 'تم إلغاء الطلب.' };
+    }
+    options.signal.addEventListener('abort', onExternalAbort, { once: true });
   }
 
-  const parsed = (await res.json().catch(() => ({}))) as T & { error?: string };
-  if (!res.ok) {
+  const timer = window.setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, timeoutMs);
+
+  try {
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!contentType.includes('application/json')) {
+      return {
+        ok: false,
+        error:
+          'مسار الذكاء الاصطناعي غير مفعّل بعد على هذا النطاق. تأكد من رفع آخر نسخة إلى Vercel وإضافة المتغير GEMINI_API_KEY في إعدادات المشروع ثم إعادة النشر.',
+      };
+    }
+
+    const parsed = (await res.json().catch(() => ({}))) as T & { error?: string };
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: parsed?.error || 'تعذّر إتمام الطلب حالياً. يرجى المحاولة مرة أخرى.',
+      };
+    }
+    return { ok: true, data: parsed };
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      if (timedOut) {
+        return {
+          ok: false,
+          error: 'استغرق الرد وقتاً أطول من المعتاد. اضغط «إعادة المحاولة» أو أوقف البحث الحي للحصول على رد فوري.',
+        };
+      }
+      return { ok: false, aborted: true, error: 'تم إلغاء الطلب.' };
+    }
     return {
       ok: false,
-      error: parsed?.error || 'تعذّر إتمام الطلب حالياً. يرجى المحاولة مرة أخرى.',
+      error: 'تعذّر الاتصال بالخادم حالياً. تحقق من الإنترنت ثم أعد المحاولة.',
     };
+  } finally {
+    window.clearTimeout(timer);
+    if (options?.signal) {
+      options.signal.removeEventListener('abort', onExternalAbort);
+    }
   }
-  return { ok: true, data: parsed };
 }
 
 export async function blobToBase64(blob: Blob): Promise<string> {

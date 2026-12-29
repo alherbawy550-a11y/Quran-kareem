@@ -1961,10 +1961,11 @@ export async function smartAssistantCore(
   let searchFallbackUsed = wantSearch && !useSearch;
   let interaction: unknown;
   const thinkingLevel = mode === 'ask' && !imageBlock ? 'minimal' : 'low';
+  const fastModel = 'gemini-3.5-flash-lite';
 
   try {
-    interaction = await runInteractionWithRetry(ai, {
-      model: 'gemini-helium',
+    const requestPromise = runInteractionWithRetry(ai, {
+      model: fastModel,
       system_instruction: SMART_ASSISTANT_SYSTEM_INSTRUCTION,
       input: inputPayload,
       store: false,
@@ -1976,18 +1977,28 @@ export async function smartAssistantCore(
         schema: SMART_ASSISTANT_SCHEMA,
       },
     });
+    if (useSearch) {
+      interaction = await Promise.race([
+        requestPromise,
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('search grounding timeout')), 14_000)
+        ),
+      ]);
+    } else {
+      interaction = await requestPromise;
+    }
   } catch (err) {
     if (useSearch) {
       markSearchGroundingCooldown(err);
-      console.warn('Smart assistant search grounding failed, retrying without search:', err);
+      console.warn('Smart assistant search grounding failed, retrying fast without search:', err);
       try {
         searchFallbackUsed = true;
         interaction = await runInteractionWithRetry(ai, {
-          model: 'gemini-helium',
+          model: fastModel,
           system_instruction: SMART_ASSISTANT_SYSTEM_INSTRUCTION,
           input: inputPayload,
           store: false,
-          generation_config: { thinking_level: thinkingLevel },
+          generation_config: { thinking_level: 'minimal' },
           response_format: {
             type: 'text',
             mime_type: 'application/json',
@@ -2000,9 +2011,21 @@ export async function smartAssistantCore(
         return { ok: false, status: mapped.status, error: mapped.message };
       }
     } else {
-      console.error('Smart assistant error:', err);
-      const mapped = mapGeminiError(err);
-      return { ok: false, status: mapped.status, error: mapped.message };
+      // Secondary fallback without strict JSON schema in case lite schema failed transiently
+      try {
+        console.warn('Smart assistant fast JSON failed, retrying concise prose:', err);
+        interaction = await runInteractionWithRetry(ai, {
+          model: fastModel,
+          system_instruction: SMART_ASSISTANT_SYSTEM_INSTRUCTION,
+          input: inputPayload,
+          store: false,
+          generation_config: { thinking_level: 'minimal' },
+        });
+      } catch (secondaryErr) {
+        console.error('Smart assistant error:', secondaryErr);
+        const mapped = mapGeminiError(secondaryErr);
+        return { ok: false, status: mapped.status, error: mapped.message };
+      }
     }
   }
 

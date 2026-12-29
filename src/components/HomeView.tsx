@@ -176,23 +176,23 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
               <button
                 type="button"
                 onClick={() => onOpenSurah(lastSurah)}
-                className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#144535] hover:bg-[#0F3629] dark:bg-[#2E7D63] dark:hover:bg-[#389375] text-white text-sm font-medium transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-l from-[#0B6B4F] via-[#0F6E63] to-[#0F5C75] hover:from-[#0E7E5D] hover:to-[#13708E] text-white text-sm font-semibold shadow-[0_10px_24px_-10px_rgba(11,107,79,0.55)] transition-all hover:-translate-y-0.5 whitespace-nowrap"
               >
-                <BookOpen className="w-4 h-4" />
+                <BookOpen className="w-4 h-4 text-[#FDE68A]" />
                 {user && lastSurah > 1 ? `متابعة السورة رقم ${lastSurah}` : 'افتح المصحف الشريف'}
               </button>
               <button
                 type="button"
                 onClick={() => playSurah(36, 'يس')}
-                className="inline-flex items-center gap-2 px-5 py-3 rounded-lg border border-[#D8D0C1] dark:border-[#2F4038] text-[#1B1E1C] dark:text-[#F2EFE9] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] text-sm font-medium transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-5 py-3 rounded-xl border border-[#D4A02E]/60 bg-[#FFF9E6] dark:bg-[#1B2419] text-[#6B4E0E] dark:text-[#FDE68A] hover:bg-[#FEF0C3] dark:hover:bg-[#243020] text-sm font-semibold transition-colors whitespace-nowrap"
               >
-                <Play className="w-4 h-4 fill-current text-[#144535] dark:text-[#C9A45C]" />
+                <Play className="w-4 h-4 fill-current text-[#C28A1A] dark:text-[#F0C75E]" />
                 استمع لسورة يس
               </button>
               <button
                 type="button"
                 onClick={() => onNavigate('videos')}
-                className="inline-flex items-center gap-2 px-4 py-3 rounded-lg text-[#144535] dark:text-[#C9A45C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] text-sm font-medium transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border border-[#0F5C75]/25 bg-[#EDF7FA] dark:bg-[#11282F] text-[#0F5C75] dark:text-[#7CD0E4] hover:bg-[#DDF0F5] dark:hover:bg-[#15353E] text-sm font-semibold transition-colors whitespace-nowrap"
               >
                 <Video className="w-4 h-4" />
                 التلاوات والفيديوهات ({TOTAL_MEDIA_COUNT})
@@ -249,18 +249,18 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
           </div>
         </div>
 
-        {/* Utility Ribbon — Full-width 4-column strip below hero */}
-        <div className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-px bg-[#E5DFD3] dark:bg-[#28362F] border border-[#E5DFD3] dark:border-[#28362F] rounded-xl overflow-hidden">
+        {/* Utility Ribbon — Full-width 4-column jewel-accented strip below hero */}
+        <div className="mt-10 grid grid-cols-2 lg:grid-cols-4 gap-3">
           <button
             type="button"
             onClick={() => onNavigate('mushaf')}
-            className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
+            className="rounded-xl border border-[#0B6B4F]/25 dark:border-[#1B9976]/35 bg-gradient-to-br from-[#F0FAF6] to-[#FFFFFF] dark:from-[#102924] dark:to-[#132829] hover:border-[#0B6B4F]/55 p-5 text-right transition-all hover:-translate-y-0.5"
           >
-            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">المصحف الشريف</div>
-            <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+            <div className="text-xs font-semibold text-[#0B6B4F] dark:text-[#5FD4B0] mb-1">المصحف الشريف</div>
+            <div className="text-lg font-bold text-[#14221E] dark:text-[#F5F2EA] tabular-nums">
               114 سورة · 604 صفحات
             </div>
-            <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1 tabular-nums">
+            <div className="text-xs text-[#4C615A] dark:text-[#A4C0BA] mt-1 tabular-nums">
               {bookmarks.length} علامة محفوظة
             </div>
           </button>
@@ -268,13 +268,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
           <button
             type="button"
             onClick={() => onNavigate('account')}
-            className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
+            className="rounded-xl border border-[#D4A02E]/35 dark:border-[#E6BC5A]/35 bg-gradient-to-br from-[#FFF9EB] to-[#FFFFFF] dark:from-[#262010] dark:to-[#1A211C] hover:border-[#D4A02E]/70 p-5 text-right transition-all hover:-translate-y-0.5"
           >
-            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">خطة الختمة</div>
-            <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+            <div className="text-xs font-semibold text-[#A8720C] dark:text-[#F0C75E] mb-1">خطة الختمة</div>
+            <div className="text-lg font-bold text-[#14221E] dark:text-[#F5F2EA] tabular-nums">
               {completedJuzCount} من 30 جزءاً
             </div>
-            <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1">
+            <div className="text-xs text-[#6B5A38] dark:text-[#CFC09C] mt-1">
               {user ? 'مرتبطة بحسابك' : 'سجّل الدخول للمزامنة'}
             </div>
           </button>
@@ -282,13 +282,13 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
           <button
             type="button"
             onClick={() => onNavigate('lessons')}
-            className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
+            className="rounded-xl border border-[#0F5C75]/25 dark:border-[#2D9CB8]/35 bg-gradient-to-br from-[#EFF8FB] to-[#FFFFFF] dark:from-[#0E242E] dark:to-[#132829] hover:border-[#0F5C75]/55 p-5 text-right transition-all hover:-translate-y-0.5"
           >
-            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">الدروس وموسوعة التجويد</div>
-            <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+            <div className="text-xs font-semibold text-[#0F5C75] dark:text-[#6ECBE0] mb-1">الدروس وموسوعة التجويد</div>
+            <div className="text-lg font-bold text-[#14221E] dark:text-[#F5F2EA] tabular-nums">
               {completedLessonsCount} / {ALL_LESSONS_LIST.length} مكتمل
             </div>
-            <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1">
+            <div className="text-xs text-[#486068] dark:text-[#A4BEC5] mt-1">
               10 مسارات · تجويد وتفسير
             </div>
           </button>
@@ -296,22 +296,22 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
           <button
             type="button"
             onClick={() => onNavigate('wellness')}
-            className="bg-[#FFFFFF] dark:bg-[#17211C] hover:bg-[#F3EFE6] dark:hover:bg-[#1C2722] p-5 text-right transition-colors"
+            className="rounded-xl border border-[#C26D27]/28 dark:border-[#E89B55]/35 bg-gradient-to-br from-[#FFF4EC] to-[#FFFFFF] dark:from-[#261B12] dark:to-[#1B221C] hover:border-[#C26D27]/55 p-5 text-right transition-all hover:-translate-y-0.5"
           >
-            <div className="text-xs text-[#5C615B] dark:text-[#A9B1A9] mb-1">عادات اليوم والعافية</div>
-            <div className="text-lg font-bold text-[#1B1E1C] dark:text-[#F2EFE9] tabular-nums">
+            <div className="text-xs font-semibold text-[#A55415] dark:text-[#F0AA6E] mb-1">عادات اليوم والعافية</div>
+            <div className="text-lg font-bold text-[#14221E] dark:text-[#F5F2EA] tabular-nums">
               {todayHabits.length} / {DAILY_HABITS.length} منجز
             </div>
-            <div className="text-xs text-[#8A6A2F] dark:text-[#C9A45C] mt-1">
+            <div className="text-xs text-[#6B5443] dark:text-[#CBB5A4] mt-1">
               أذكار ومشروبات طبيعية
             </div>
           </button>
         </div>
 
         {/* Next Friday Countdown & Quick Khutbah Strip */}
-        <div className="mt-5 rounded-xl border border-[#C9A45C]/45 bg-[#FBF7EE] dark:bg-[#141D18] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="mt-5 rounded-2xl border border-[#D4A02E]/45 bg-gradient-to-l from-[#FFF6E0] via-[#F7FBF7] to-[#EAF5F3] dark:from-[#231D0F] dark:via-[#112420] dark:to-[#0F2329] px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-start sm:items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-[#144535] dark:bg-[#2E7D63] text-[#E4C98B] flex items-center justify-center shrink-0">
+            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#D4A02E] to-[#B07A16] text-[#091314] flex items-center justify-center shrink-0 shadow-sm">
               <CalendarDays className="w-5 h-5" />
             </div>
             <div className="space-y-0.5">
@@ -467,7 +467,7 @@ export const HomeView: React.FC<HomeViewProps> = ({ onNavigate, onOpenSurah, onS
 
       {/* Daily Verse Spotlight Card */}
       <section className="max-w-7xl mx-auto px-5 sm:px-8">
-        <div className="mishkat-corner-frame rounded-2xl border border-[#CFA95E]/40 bg-gradient-to-br from-[#0F382B] via-[#0C2E23] to-[#081F17] dark:from-[#152E24] dark:via-[#10231C] dark:to-[#0B1712] text-white p-7 sm:p-11 shadow-[0_24px_60px_-28px_rgba(6,22,16,0.55)]">
+        <div className="mishkat-corner-frame rounded-2xl border border-[#EAB308]/45 bg-gradient-to-br from-[#0B6B4F] via-[#0E5961] to-[#0D3B56] dark:from-[#0E4A3E] dark:via-[#0F3C4A] dark:to-[#0C293B] text-white p-7 sm:p-11 shadow-[0_24px_60px_-24px_rgba(11,107,79,0.5)]">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-8">
             <div className="space-y-4 max-w-2xl">
               <p className="text-xs text-[#E4C98B]">

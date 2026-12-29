@@ -41,21 +41,22 @@ interface NavItem {
   label: string;
   shortLabel: string;
   icon: React.FC<{ className?: string }>;
+  accentClass: string;
 }
 
 const SIDE_NAV_ITEMS: NavItem[] = [
-  { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: Home },
-  { id: 'mushaf', label: 'المصحف الشريف', shortLabel: 'المصحف', icon: BookOpen },
-  { id: 'recitations', label: 'التلاوات الصوتية', shortLabel: 'التلاوات', icon: Headphones },
-  { id: 'seasons', label: 'فضائل رجب وشعبان ورمضان', shortLabel: 'المواسم', icon: CalendarDays },
-  { id: 'khutbah', label: 'مُعدّ الخطب الذكي (AI)', shortLabel: 'الخطب AI', icon: ScrollText },
-  { id: 'lessons', label: 'الدروس والشروحات', shortLabel: 'الدروس', icon: GraduationCap },
-  { id: 'videos', label: 'الفيديوهات والمرئيات', shortLabel: 'الفيديوهات', icon: Video },
-  { id: 'library', label: 'المكتبة والكتب والمصاحف', shortLabel: 'المكتبة', icon: Library },
-  { id: 'wellness', label: 'زاد الصحة والمشروبات', shortLabel: 'الصحة', icon: HeartPulse },
-  { id: 'tasbeeh', label: 'السبحة وحصن المسلم', shortLabel: 'السبحة', icon: Sparkles },
-  { id: 'prayers', label: 'مواقيت الصلاة والقبلة', shortLabel: 'الصلاة', icon: Compass },
-  { id: 'community', label: 'الخواطر والمجتمع', shortLabel: 'الخواطر', icon: MessageSquareQuote },
+  { id: 'home', label: 'الرئيسية', shortLabel: 'الرئيسية', icon: Home, accentClass: 'text-[#0B6B4F] dark:text-[#5FD4B0]' },
+  { id: 'mushaf', label: 'المصحف الشريف', shortLabel: 'المصحف', icon: BookOpen, accentClass: 'text-[#0B6B4F] dark:text-[#4ED2A9]' },
+  { id: 'recitations', label: 'التلاوات الصوتية', shortLabel: 'التلاوات', icon: Headphones, accentClass: 'text-[#0F5C75] dark:text-[#6ECBE0]' },
+  { id: 'seasons', label: 'فضائل رجب وشعبان ورمضان', shortLabel: 'المواسم', icon: CalendarDays, accentClass: 'text-[#C28A1A] dark:text-[#F2C85B]' },
+  { id: 'khutbah', label: 'مُعدّ الخطب الذكي (AI)', shortLabel: 'الخطب AI', icon: ScrollText, accentClass: 'text-[#B85A18] dark:text-[#F2A668]' },
+  { id: 'lessons', label: 'الدروس والشروحات', shortLabel: 'الدروس', icon: GraduationCap, accentClass: 'text-[#1D5F8A] dark:text-[#78C2F0]' },
+  { id: 'videos', label: 'الفيديوهات والمرئيات', shortLabel: 'الفيديوهات', icon: Video, accentClass: 'text-[#9E3C5C] dark:text-[#EB8FA9]' },
+  { id: 'library', label: 'المكتبة والكتب والمصاحف', shortLabel: 'المكتبة', icon: Library, accentClass: 'text-[#6D417A] dark:text-[#CF9BDD]' },
+  { id: 'wellness', label: 'زاد الصحة والمشروبات', shortLabel: 'الصحة', icon: HeartPulse, accentClass: 'text-[#1D7A52] dark:text-[#63D99F]' },
+  { id: 'tasbeeh', label: 'السبحة وحصن المسلم', shortLabel: 'السبحة', icon: Sparkles, accentClass: 'text-[#B8861B] dark:text-[#F5CE67]' },
+  { id: 'prayers', label: 'مواقيت الصلاة والقبلة', shortLabel: 'الصلاة', icon: Compass, accentClass: 'text-[#0D6E73] dark:text-[#5FD4D8]' },
+  { id: 'community', label: 'الخواطر والمجتمع', shortLabel: 'الخواطر', icon: MessageSquareQuote, accentClass: 'text-[#7C4D6F] dark:text-[#DF9DCA]' },
 ];
 
 export const Header: React.FC<HeaderProps> = ({
@@ -175,10 +176,8 @@ export const Header: React.FC<HeaderProps> = ({
                   />
                 )}
                 <Icon
-                  className={`w-[18px] h-[18px] shrink-0 transition-colors ${
-                    isActive
-                      ? 'text-[#144535] dark:text-[#C9A45C]'
-                      : 'text-[#6A7169] dark:text-[#8E9A90] group-hover:text-[#144535] dark:group-hover:text-[#C9A45C]'
+                  className={`w-[18px] h-[18px] shrink-0 transition-transform duration-200 group-hover:scale-110 ${
+                    isActive ? 'text-[#0B6B4F] dark:text-[#F2C85B]' : item.accentClass
                   }`}
                 />
                 {!collapsed && <span className="truncate">{item.shortLabel}</span>}

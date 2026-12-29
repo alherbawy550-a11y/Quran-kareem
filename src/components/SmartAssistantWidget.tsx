@@ -239,8 +239,11 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
   const [messages, setMessages] = useState<AssistantMessage[]>(loadSavedMessages);
   const [savedAnswers, setSavedAnswers] = useState<SavedAnswer[]>(loadSavedAnswers);
   const [loading, setLoading] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const requestAbortRef = useRef<AbortController | null>(null);
+  const lastRequestRef = useRef<{ text: string; mode: AssistantMode; useSearch: boolean } | null>(null);
 
   // Image attachment state
   const [imageDraft, setImageDraft] = useState<{
@@ -383,6 +386,29 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
     (overrideText?: string, overrideMode?: AssistantMode, overrideSearch?: boolean) => Promise<void>
   >(async () => {});
 
+  useEffect(() => {
+    if (!loading) {
+      setElapsedSec(0);
+      return;
+    }
+    const id = window.setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [loading]);
+
+  useEffect(() => {
+    return () => {
+      requestAbortRef.current?.abort();
+    };
+  }, []);
+
+  const handleCancelRequest = () => {
+    requestAbortRef.current?.abort();
+    requestAbortRef.current = null;
+    setLoading(false);
+    setElapsedSec(0);
+    setError('تم إلغاء الطلب. يمكنك إعادة السؤال في أي وقت.');
+  };
+
   const handleSend = async (
     overrideText?: string,
     overrideMode?: AssistantMode,
@@ -391,7 +417,14 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
     const effectiveMode = overrideMode ?? activeMode;
     const text = (overrideText ?? input).trim();
     const attached = overrideText ? null : imageDraft;
-    if ((text.length < 2 && !attached) || loading) return;
+    if (loading) return;
+    if (text.length < 2 && !attached) {
+      setError('اكتب سؤالك أو العبارة (حرفين على الأقل) ثم اضغط إرسال.');
+      return;
+    }
+
+    const effectiveSearch = overrideSearch ?? useSearch;
+    lastRequestRef.current = { text, mode: effectiveMode, useSearch: effectiveSearch };
 
     setError(null);
     if (tab === 'saved') setTab(effectiveMode);
@@ -411,22 +444,33 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
       setInput('');
       setImageDraft(null);
     }
+
+    requestAbortRef.current?.abort();
+    const controller = new AbortController();
+    requestAbortRef.current = controller;
     setLoading(true);
+    setElapsedSec(0);
 
     try {
-      const res = await postKhutbahApi<{ result?: SmartAssistantResult }>('/api/khutbah/assistant', {
-        question: text,
-        mode: effectiveMode,
-        useSearchGrounding: overrideSearch ?? useSearch,
-        pageContext: CONTEXT_LABELS[activeTab] || 'مشكاة',
-        attachment: attached
-          ? { mimeType: attached.mimeType, dataBase64: attached.dataBase64 }
-          : undefined,
-        history: nextHistory.slice(-6).map((m) => ({
-          role: m.role,
-          text: m.text,
-        })),
-      });
+      const res = await postKhutbahApi<{ result?: SmartAssistantResult }>(
+        '/api/khutbah/assistant',
+        {
+          question: text,
+          mode: effectiveMode,
+          useSearchGrounding: effectiveSearch,
+          pageContext: CONTEXT_LABELS[activeTab] || 'مشكاة',
+          attachment: attached
+            ? { mimeType: attached.mimeType, dataBase64: attached.dataBase64 }
+            : undefined,
+          history: nextHistory.slice(-6).map((m) => ({
+            role: m.role,
+            text: m.text,
+          })),
+        },
+        { signal: controller.signal, timeoutMs: 35_000 }
+      );
+
+      if (res.aborted) return;
 
       if (!res.ok || !res.data?.result) {
         setError(res.error || 'تعذّر الحصول على إجابة حالياً. حاول مجدداً.');
@@ -447,7 +491,10 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
     } catch {
       setError('تعذّر الاتصال بالخادم. تحقق من اتصالك وأعد المحاولة.');
     } finally {
-      setLoading(false);
+      if (requestAbortRef.current === controller) {
+        requestAbortRef.current = null;
+        setLoading(false);
+      }
     }
   };
 
@@ -616,7 +663,7 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
               type="button"
               onClick={() => setOpen(true)}
               aria-label="افتح مساعد مشكاة الذكي والتحقق من الإجابات"
-              className="relative w-[52px] h-[52px] rounded-2xl bg-gradient-to-br from-[#195742] via-[#144535] to-[#0B2A20] hover:from-[#1E654D] hover:to-[#0F3629] dark:from-[#21362D] dark:via-[#172620] dark:to-[#0E1713] text-[#F2D99B] border border-[#C9A45C]/80 hover:border-[#F0D484] shadow-[0_10px_28px_-6px_rgba(12,35,27,0.58),0_0_18px_-6px_rgba(201,164,92,0.55)] hover:shadow-[0_14px_32px_-6px_rgba(12,35,27,0.65),0_0_24px_-4px_rgba(212,175,55,0.75)] flex items-center justify-center transition-all duration-300 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C9A45C] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FBF9F4] dark:focus-visible:ring-offset-[#101714]"
+              className="relative w-[54px] h-[54px] rounded-2xl bg-gradient-to-br from-[#0F766E] via-[#0B6B4F] to-[#084539] hover:from-[#11877E] hover:via-[#0E7D5C] hover:to-[#0A5445] text-[#FDE68A] border border-[#EAB308]/80 hover:border-[#FDE047] shadow-[0_12px_30px_-6px_rgba(11,107,79,0.58),0_0_20px_-6px_rgba(234,179,8,0.5)] hover:shadow-[0_16px_36px_-6px_rgba(15,118,110,0.68),0_0_26px_-4px_rgba(250,204,21,0.7)] flex items-center justify-center transition-all duration-300 hover:scale-105 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#EAB308] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FCF8EE] dark:focus-visible:ring-offset-[#091314]"
             >
               {/* Tiny golden corner diamond accent */}
               <span
@@ -655,8 +702,8 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
                 }`
           }`}
         >
-          {/* Header — quiet archival emerald bar */}
-          <div className="px-4 py-3 bg-[#144535] dark:bg-[#16231D] text-[#FBF9F4] border-b border-[#C9A45C]/30 flex items-center justify-between gap-2 shrink-0">
+          {/* Header — vibrant royal emerald & sapphire-teal sanctuary bar */}
+          <div className="px-4 py-3 bg-gradient-to-l from-[#0B6B4F] via-[#0E5E5F] to-[#0F4C5C] text-[#FEFCE8] border-b border-[#EAB308]/40 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <div className="w-8 h-8 rounded-xl border border-[#C9A45C]/45 bg-[#0E3327] dark:bg-[#101A15] flex items-center justify-center text-[#E8CE96] shrink-0">
                 <MishkatEmblemIcon className="w-5 h-5" />
@@ -1117,21 +1164,47 @@ export const SmartAssistantWidget: React.FC<SmartAssistantWidgetProps> = ({ acti
             {(loading || transcribing) && tab !== 'saved' && (
               <div className="flex items-center gap-2 text-xs text-[#5C615B] dark:text-[#A9B1A9] px-1">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#144535] dark:text-[#C9A45C]" />
-                {transcribing
-                  ? 'جاري تحويل التسجيل الصوتي إلى نص...'
-                  : activeMode === 'verify'
-                  ? 'جاري فحص الدرجة العلمية والمصادر...'
-                  : activeMode === 'ayah_study'
-                  ? 'جاري تحليل التفسير والتجويد...'
-                  : 'جاري إعداد الإجابة...'}
+                <span className="flex-1">
+                  {transcribing
+                    ? 'جاري تحويل التسجيل الصوتي إلى نص...'
+                    : activeMode === 'verify'
+                    ? 'جاري فحص الدرجة العلمية والمصادر...'
+                    : activeMode === 'ayah_study'
+                    ? 'جاري تحليل التفسير والتجويد...'
+                    : 'جاري إعداد الإجابة السريعة...'}
+                  {elapsedSec > 0 && (
+                    <span className="mr-1.5 text-[10.5px] opacity-75 tabular-nums">({elapsedSec} ث)</span>
+                  )}
+                </span>
+                {loading && (
+                  <button
+                    type="button"
+                    onClick={handleCancelRequest}
+                    className="px-2 py-0.5 rounded-md border border-[#E2D9C8] dark:border-[#32463C] text-[10.5px] font-semibold text-[#9F2D20] dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/30 shrink-0"
+                  >
+                    إلغاء
+                  </button>
+                )}
               </div>
             )}
             <div ref={endRef} />
           </div>
 
           {error && (
-            <div className="mx-3 mb-2 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3 py-1.5 text-[11px] text-red-800 dark:text-red-200 shrink-0">
-              {error}
+            <div className="mx-3 mb-2 rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-[11px] text-red-800 dark:text-red-200 shrink-0 flex items-center justify-between gap-2">
+              <span className="leading-relaxed">{error}</span>
+              {lastRequestRef.current && !loading && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const last = lastRequestRef.current;
+                    if (last) void handleSend(last.text, last.mode, last.useSearch);
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-[#0B6B4F] text-white text-[10.5px] font-semibold whitespace-nowrap shrink-0 hover:bg-[#08533D]"
+                >
+                  إعادة المحاولة
+                </button>
+              )}
             </div>
           )}
 
